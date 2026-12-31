@@ -1,19 +1,26 @@
 """In-memory job registry + background pipeline runner.
 
-A "job" is one invocation of the streaming pipeline. Events from the pipeline
-are fanned out to subscribers (currently: WebSocket connections) via asyncio
-queues. Job state is volatile (lost on server restart) but persisted artifacts
-(audio, transcripts, claims, verdicts, DB rows) survive.
+A "job" is one invocation of the streaming pipeline. Its events are kept in a
+list, already shaped for the browser, and any number of readers can follow it
+from any point: that is what lets a phone reconnect after the screen locks.
+Job state is lost on server restart; the DB and the files in outputs/ are not.
 """
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 from pipeline import stream_pipeline
+from steps.reporter import render_report_html
+from steps.rutas import MODO_NUBE
+from steps.vista import entorno, resumen, tarjeta, ver_afirmacion
 from web.db import session_scope
-from web.persist import insert_claim_with_verdict, insert_skipped_claim, replace_claims, upsert_video
+from web.persist import guardar_veredicto, insert_skipped_claim, replace_claims, upsert_video
+
+MAX_TRABAJOS = 50
 
 
 @dataclass
@@ -22,31 +29,33 @@ class Job:
     url: str
     status: str = "pending"  # pending | running | completed | failed
     video_id: str | None = None
-    events: list[dict] = field(default_factory=list)
-    subscribers: list[asyncio.Queue] = field(default_factory=list)
     error: str | None = None
+    events: list[dict] = field(default_factory=list)
+    task: asyncio.Task | None = None
+    _novedad: asyncio.Condition = field(default_factory=asyncio.Condition)
 
     async def emit(self, event: dict) -> None:
-        self.events.append(event)
-        for q in list(self.subscribers):
-            try:
-                q.put_nowait(event)
-            except asyncio.QueueFull:
-                pass
+        async with self._novedad:
+            self.events.append(event)
+            self._novedad.notify_all()
 
-    def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue(maxsize=512)
-        for ev in self.events:  # replay history so late subscribers don't miss anything
-            try:
-                q.put_nowait(ev)
-            except asyncio.QueueFull:
-                break
-        self.subscribers.append(q)
-        return q
-
-    def unsubscribe(self, q: asyncio.Queue) -> None:
-        if q in self.subscribers:
-            self.subscribers.remove(q)
+    async def seguir(self, desde: int = 0, latido: float = 15.0) -> AsyncIterator[dict]:
+        """Events from position `desde` until the end, with a ping when nothing happens."""
+        i = max(0, desde)
+        while True:
+            while i < len(self.events):
+                ev = self.events[i]
+                i += 1
+                yield ev
+                if ev["type"] == "stream_end":
+                    return
+            async with self._novedad:
+                try:
+                    await asyncio.wait_for(self._novedad.wait_for(lambda: len(self.events) > i), latido)
+                except asyncio.TimeoutError:
+                    pass
+            if i >= len(self.events):
+                yield {"type": "ping"}
 
 
 class JobRegistry:
@@ -54,9 +63,10 @@ class JobRegistry:
         self._jobs: dict[str, Job] = {}
 
     def create(self, url: str) -> Job:
-        job_id = uuid.uuid4().hex[:12]
-        job = Job(id=job_id, url=url)
-        self._jobs[job_id] = job
+        for viejo in [j for j in self._jobs.values() if j.status in ("completed", "failed")][: max(0, len(self._jobs) - MAX_TRABAJOS + 1)]:
+            del self._jobs[viejo.id]
+        job = Job(id=uuid.uuid4().hex, url=url)
+        self._jobs[job.id] = job
         return job
 
     def get(self, job_id: str) -> Job | None:
@@ -65,67 +75,89 @@ class JobRegistry:
 
 REGISTRY = JobRegistry()
 
+_CLAVE = re.compile(r"(AIza[\w-]{10,}|AQ\.[\w.-]{10,}|tvly-[\w-]{6,}|sk-[\w-]{10,})")
+
+
+def sin_claves(texto: str) -> str:
+    """An error message must never carry a key to a log or a screen."""
+    return _CLAVE.sub("[clave]", texto)
+
 
 async def run_job(job: Job, **pipeline_kwargs) -> None:
-    """Async task that runs the pipeline and persists each event to DB + job log."""
+    """Run the pipeline, store its results and leave each event ready for the browser."""
     job.status = "running"
-    video_id: str | None = None
+    video: dict = {}
+    veredictos: list[dict] = []
+    saltados: list[dict] = []
+    guardar = not MODO_NUBE
+    url_video = job.url
 
     try:
         async for ev in stream_pipeline(job.url, **pipeline_kwargs):
-            await job.emit(ev)
-
-            t = ev.get("type")
+            t = ev["type"]
             if t == "metadata_ready":
-                metadata = ev["metadata"]
-                video_id = metadata.get("id")
-                job.video_id = video_id
-                # Persist video immediately; clean prior claims if re-analysis
-                with session_scope() as session:
-                    upsert_video(session, job.url, metadata)
-                    if video_id:
-                        replace_claims(session, video_id)
-                    session.commit()
+                video = ev["metadata"]
+                job.video_id = video.get("id")
+                url_video = video.get("webpage_url") or job.url
+                if guardar and job.video_id:
+                    with session_scope() as session:
+                        upsert_video(session, job.url, video)
+                        replace_claims(session, job.video_id)
+                        session.commit()
+                await job.emit({"type": t, "title": video.get("title") or "Video"})
 
-            elif t == "claim_verdict_ready" and video_id:
-                verdict = ev["verdict"]
-                existing_sources = verdict.get("sources") or []
-                if len(existing_sources) < 2:
-                    existing_urls = {s["url"] for s in existing_sources if s.get("url")}
-                    extra = [
-                        {"title": e["title"], "url": e["url"], "retrieved_date": e["retrieved_date"], "excerpt": e.get("excerpt", "")}
-                        for e in (ev.get("research_evidence") or [])
-                        if isinstance(e, dict) and e.get("url") and e["url"] not in existing_urls
-                    ]
-                    verdict = dict(verdict, sources=existing_sources + extra)
-                claim_dict = {
-                    "id": verdict.get("id"),
-                    "claim": verdict.get("claim"),
-                    "speaker": verdict.get("speaker"),
-                    "t_start": verdict.get("t_start"),
-                    "t_end": verdict.get("t_end"),
-                    "claim_type": verdict.get("claim_type"),
-                    "rationale": None,
+            elif t == "claim_verdict_ready":
+                v = ev["verdict"]
+                if guardar and job.video_id:
+                    with session_scope() as session:
+                        v = guardar_veredicto(session, job.video_id, v, ev.get("research_evidence"))
+                        session.commit()
+                veredictos.append(v)
+                await job.emit({"type": t, "t": v.get("t_start"), "html": tarjeta(v, url_video)})
+
+            elif t == "claim_skipped":
+                if guardar and job.video_id:
+                    with session_scope() as session:
+                        insert_skipped_claim(session, job.video_id, ev)
+                        session.commit()
+                saltados.append(ev)
+                await job.emit({"type": t, "t": ev.get("t_start"), "html": tarjeta(ev, url_video)})
+
+            elif t == "step_started":
+                await job.emit({"type": t, "name": ev.get("name"), "n_claims": ev.get("n_claims")})
+
+            elif t == "completed":
+                orden = lambda x: (x.get("t_start") is None, x.get("t_start") or 0)  # noqa: E731
+                payload = {
+                    "video": video,
+                    "verdicts": sorted(veredictos, key=orden),
+                    "skipped_claims": sorted(saltados, key=orden),
                 }
-                with session_scope() as session:
-                    insert_claim_with_verdict(session, video_id, claim_dict, verdict)
-                    session.commit()
-
-            elif t == "claim_skipped" and video_id:
-                with session_scope() as session:
-                    insert_skipped_claim(session, video_id, ev)
-                    session.commit()
+                cuenta = resumen([ver_afirmacion(v) for v in veredictos], len(saltados))
+                await job.emit(
+                    {
+                        "type": t,
+                        "video_id": job.video_id,
+                        "resumen_html": entorno().get_template("partials/resumen.html").render(resumen=cuenta),
+                        "report_html": render_report_html(payload),
+                        "ver": f"/v/{job.video_id}" if guardar and job.video_id else None,
+                    }
+                )
 
             elif t == "error":
-                job.error = ev.get("error")
+                job.error = sin_claves(str(ev.get("error")))
+                await job.emit({"type": t, "error": job.error})
+
+            elif t == "warn":
+                print(f"[job {job.id[:6]}] {sin_claves(str(ev.get('message')))}", flush=True)
 
         job.status = "failed" if job.error else "completed"
 
     except Exception as e:
-        job.error = f"{type(e).__name__}: {e}"
+        job.error = "Algo falló durante el análisis. Vuelve a intentarlo."
         job.status = "failed"
+        print(f"[job {job.id[:6]}] {type(e).__name__}: {sin_claves(str(e))}", flush=True)
         await job.emit({"type": "error", "error": job.error})
 
     finally:
-        # Notify subscribers that no more events are coming
         await job.emit({"type": "stream_end", "status": job.status, "video_id": job.video_id})

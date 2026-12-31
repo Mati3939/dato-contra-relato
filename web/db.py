@@ -6,16 +6,21 @@ Schema:
 """
 from __future__ import annotations
 
-from datetime import datetime
-from pathlib import Path
+from datetime import datetime, timezone
 from typing import Iterator
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, Session
 
+from steps.rutas import OUTPUTS_DIR
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "outputs" / "politicheck.db"
+
+DB_PATH = OUTPUTS_DIR / "politicheck.db"
+
+
+def _ahora() -> datetime:
+    """UTC without tzinfo, which is how SQLite stores it."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
@@ -35,7 +40,7 @@ class Video(Base):
     upload_date: Mapped[str | None] = mapped_column(String, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     embed_html: Mapped[str | None] = mapped_column(Text, nullable=True)
-    analyzed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    analyzed_at: Mapped[datetime] = mapped_column(DateTime, default=_ahora)
 
     claims: Mapped[list["Claim"]] = relationship(
         back_populates="video", cascade="all, delete-orphan", order_by="Claim.t_start"
@@ -57,7 +62,8 @@ class Claim(Base):
     skipped: Mapped[bool] = mapped_column(Boolean, default=False)
     skipped_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     search_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # what was reviewed, when there is no verdict
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_ahora)
 
     video: Mapped[Video] = relationship(back_populates="claims")
     verdict: Mapped["Verdict | None"] = relationship(
@@ -78,7 +84,8 @@ class Verdict(Base):
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
     correction: Mapped[str] = mapped_column(Text, default="")
     sources: Mapped[list] = mapped_column(JSON, default=list)
-    judged_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {dato, probabilidades}
+    judged_at: Mapped[datetime] = mapped_column(DateTime, default=_ahora)
 
     claim: Mapped[Claim] = relationship(back_populates="verdict")
 
@@ -96,7 +103,7 @@ class Vote(Base):
     user_verdict: Mapped[str | None] = mapped_column(String, nullable=True)
     reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+        DateTime, default=_ahora, onupdate=_ahora
     )
 
     claim: Mapped[Claim] = relationship(back_populates="votes")
@@ -111,7 +118,7 @@ class LiveSession(Base):
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     channel: Mapped[str | None] = mapped_column(String, nullable=True)
     status: Mapped[str] = mapped_column(String, default="starting")  # starting | running | stopped | failed
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_ahora)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     pending_count: Mapped[int] = mapped_column(Integer, default=0)
     verified_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -150,6 +157,8 @@ def _apply_lightweight_migrations(engine) -> None:
         "live_sessions": [
             ("discarded_count", "INTEGER NOT NULL DEFAULT 0"),
         ],
+        "verdicts": [("details", "JSON")],
+        "claims": [("sources", "JSON")],
     }
 
     with engine.begin() as conn:

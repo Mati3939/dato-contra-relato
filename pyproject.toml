@@ -1,0 +1,6 @@
+[tool.vercel]
+entrypoint = "web.app:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

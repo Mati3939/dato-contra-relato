@@ -1,11 +1,9 @@
-yt-dlp>=2024.1.0
-faster-whisper>=1.0.3
-anthropic>=0.40.0
+# Lo que usa el camino gratis con Gemini y la app web.
+# Para el camino original (Whisper en tu computador y Claude): requirements-local.txt
 python-dotenv>=1.0.0
-
-# Web app
+yt-dlp>=2026.12.12
 fastapi>=0.115.0
-uvicorn[standard]>=0.30.0
+uvicorn>=0.30.0
 jinja2>=3.1.0
 python-multipart>=0.0.9
 sqlalchemy>=2.0.0

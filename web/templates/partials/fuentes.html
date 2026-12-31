@@ -1,0 +1,12 @@
+<ol class="fuentes">
+  {% for f in a.fuentes %}
+  <li>
+    {% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.titulo }}</a>{% else %}{{ f.titulo }}{% endif %}
+    <p class="fuente-meta"><span class="tipo t-{{ f.clase }}">{{ f.etiqueta }}</span> {{ f.sitio }}</p>
+    {% if f.texto %}
+    <p class="fuente-texto">{% if f.serie or not f.textual %}{{ f.texto }}{% else %}«{{ f.texto }}»{% endif %}</p>
+    {% if f.textual %}<p class="fuente-meta">Cita copiada de la página{% if f.consultado %} el {{ f.consultado }}{% endif %}</p>{% endif %}
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>

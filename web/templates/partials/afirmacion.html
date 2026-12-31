@@ -1,0 +1,39 @@
+<article class="afirmacion v-{{ a.clase }}" data-id="{{ a.id }}">
+  <header class="af-cabeza">
+    <h3 class="veredicto">{{ a.etiqueta }}</h3>
+    {% if a.minuto %}
+    {% if con_reproductor %}
+    <button type="button" class="minuto" data-ir="{{ a.t|int }}" aria-label="Ver el minuto {{ a.minuto }}">{{ a.minuto }}</button>
+    {% elif a.link %}
+    <a class="minuto" href="{{ a.link }}" target="_blank" rel="noopener" aria-label="Ver el minuto {{ a.minuto }} en el video">{{ a.minuto }}</a>
+    {% endif %}
+    {% endif %}
+  </header>
+  <div class="careo">
+    <div class="relato">
+      <p class="lado">Relato</p>
+      <blockquote>«{{ a.frase }}»</blockquote>
+      {% if a.quien %}<p class="quien">{{ a.quien }}</p>{% endif %}
+    </div>
+    <div class="dato">
+      <p class="lado">Dato</p>
+      {% if a.dato %}<p class="dato-frase">{{ a.dato }}</p>{% endif %}
+      <p class="explica">{{ a.explicacion }}</p>
+    </div>
+  </div>
+  {% if a.fuentes or a.barras %}
+  <details class="respaldo">
+    <summary>{{ a.fuentes|length }} fuente{{ '' if a.fuentes|length == 1 else 's' }}</summary>
+    {% include "partials/fuentes.html" %}
+    {% if a.barras %}
+    <div class="barras">
+      <p class="barras-titulo">Qué tan claro es el veredicto con estas fuentes</p>
+      {% for b in a.barras %}
+      <div class="barra b-{{ b.clase }}"><span>{{ b.nombre }}</span><i><b style="width: {{ b.pct }}%"></b></i><span class="pct">{{ b.pct }} %</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </details>
+  {% endif %}
+  {% if votable %}{% include "partials/vote_tally.html" %}{% endif %}
+</article>

@@ -151,7 +151,7 @@ async def stream_chunks(
 
     ffmpeg_dir = _find_ffmpeg_dir()
     if ffmpeg_dir:
-        ffmpeg_exe = str(Path(ffmpeg_dir) / "ffmpeg.exe")
+        ffmpeg_exe = str(Path(ffmpeg_dir) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
     else:
         ffmpeg_exe = "ffmpeg"  # fallback: hope it's on PATH
 

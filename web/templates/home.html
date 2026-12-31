@@ -1,46 +1,64 @@
 {% extends "base.html" %}
-{% block title %}DatoContraRelato — Inicio{% endblock %}
 {% block content %}
+<h1>¿Es verdad lo que dice ese video?</h1>
+<p class="bajada">Pega el link de un discurso, una entrevista o un debate. Cada afirmación con datos se compara con fuentes oficiales.</p>
 
-<section class="home-hero">
-  <h1>Fact-checking automatizado de discursos políticos</h1>
-  <p>Pegá un link de YouTube, TikTok o Instagram Reel y obtené cada afirmación factual contrastada contra fuentes oficiales chilenas e internacionales, con votación humana para calibrar el resultado del AI.</p>
-  <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-    <a href="/analyze" class="cta">Analizar un video →</a>
-    <a href="/live" class="cta">Analizar live (actual o pasado) →</a>
-  </div>
+<form id="form-analizar" class="buscador" data-falta-clave="{{ 'si' if pide_claves else 'no' }}">
+  <label class="oculto" for="url">Link del video</label>
+  <input id="url" name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" required>
+  <button type="submit" class="boton">Analizar</button>
+
+  <details class="opcion">
+    <summary>Solo una parte del video</summary>
+    <div class="tramo">
+      <label>Desde <input name="desde" inputmode="numeric" placeholder="0:00" pattern="[0-9:]*"></label>
+      <label>Hasta <input name="hasta" inputmode="numeric" placeholder="10:00" pattern="[0-9:]*"></label>
+    </div>
+  </details>
+
+  {% if pide_claves %}
+  <details class="opcion" id="claves">
+    <summary>Tus claves <span id="claves-estado"></span></summary>
+    <p class="nota">Son gratis y quedan guardadas solo en este dispositivo. Se usan para tu análisis y no se guardan en el servidor.</p>
+    <label for="clave-gemini">Gemini</label>
+    <input id="clave-gemini" type="password" autocomplete="off" spellcheck="false">
+    <p class="nota">Ve el video y decide. Créala en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
+    <label for="clave-tavily">Tavily</label>
+    <input id="clave-tavily" type="password" autocomplete="off" spellcheck="false">
+    <p class="nota">Busca en las fuentes oficiales, 1.000 búsquedas gratis al mes. Créala en <a href="https://app.tavily.com" target="_blank" rel="noopener">Tavily</a>. Sin ella solo se comparan algunas cifras con el Banco Mundial.</p>
+  </details>
+  {% endif %}
+</form>
+
+<section id="analisis" hidden>
+  <h2 id="analisis-titulo"></h2>
+  <p id="analisis-estado" class="estado" role="status"></p>
+  <div id="analisis-resumen"></div>
+  <p id="analisis-acciones" class="acciones" hidden>
+    <a id="ver-informe" class="boton suave" hidden>Ver con el video</a>
+    <button type="button" id="compartir" class="boton suave">Guardar informe</button>
+  </p>
+  <div id="analisis-lista"></div>
+  <div id="analisis-saltadas"></div>
 </section>
 
-<h2>Análisis recientes</h2>
-
-{% if videos %}
-<ul class="video-list">
-  {% for v in videos %}
-  <li>
-    <a href="/v/{{ v.id }}" style="text-decoration: none; color: inherit; display: block;">
-      <div class="video-row">
-        <div class="meta">
-          <div class="title">{{ v.title }}</div>
-          <div class="sub" style="margin-top: 0.4rem;">
-            <span class="platform-tag">{{ v.platform.replace('_', ' ') }}</span>
-            {% if v.channel %}<span>{{ v.channel }}</span>{% endif %}
-            {% if v.duration %}<span>{{ v.duration|seconds_to_mmss }}</span>{% endif %}
-            {% if v.upload_date %}<span>{{ v.upload_date|fmt_date }}</span>{% endif %}
-            <span>{{ v.claims|length }} claims</span>
-          </div>
-        </div>
-      </div>
-    </a>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<div class="card">
-  <div class="empty">
-    <div class="icon">📊</div>
-    <p>Todavía no hay análisis. <a href="/analyze">Empezá con tu primer video</a>.</p>
-  </div>
-</div>
+{% if nube %}
+<section id="guardados" hidden>
+  <h2>Tus análisis en este dispositivo</h2>
+  <ul class="videos" id="guardados-lista"></ul>
+</section>
+<dialog id="lector" aria-label="Informe guardado">
+  <button type="button" class="boton suave" id="cerrar-lector">Cerrar</button>
+  <iframe title="Informe" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+</dialog>
+{% elif videos %}
+<section id="recientes">
+  <h2>Análisis recientes</h2>
+  <ul class="videos">
+    {% for v in videos %}
+    <li><a href="/v/{{ v.id }}">{{ v.title }}</a><p class="video-meta">{% if v.channel %}<span>{{ v.channel }}</span>{% endif %}<span>{{ v.claims|length }} {{ 'afirmación' if v.claims|length == 1 else 'afirmaciones' }}</span></p></li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
-
 {% endblock %}

@@ -2,23 +2,22 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}DatoContraRelato{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Dato contra relato{% endblock %}</title>
+  <meta name="theme-color" content="#f2f5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10181d" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/static/icono.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  <script src="/static/app.js" defer></script>
   {% block head_extra %}{% endblock %}
 </head>
 <body>
   <nav class="nav">
-    <span class="brand">DatoContraRelato</span>
-    <a href="/" class="{% if request.url.path == '/' %}active{% endif %}">Inicio</a>
-    <a href="/analyze" class="{% if request.url.path == '/analyze' %}active{% endif %}">Analizar video</a>
-    <a href="/live" class="{% if request.url.path.startswith('/live') %}active{% endif %}">Transmisión en vivo</a>
+    <a class="marca" href="/">Dato contra relato</a>
+    {% if not nube %}<a href="/live" {% if request.url.path.startswith('/live') %}aria-current="page"{% endif %}>En vivo</a>{% endif %}
+    <a href="/ejemplo" {% if request.url.path == '/ejemplo' %}aria-current="page"{% endif %}>Ejemplo</a>
   </nav>
-  <main class="container">
+  <main class="hoja">
     {% block content %}{% endblock %}
   </main>
 </body>

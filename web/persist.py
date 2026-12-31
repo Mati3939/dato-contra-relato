@@ -5,11 +5,9 @@ These helpers are called by jobs.py as the streaming pipeline emits events.
 from __future__ import annotations
 
 import re
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
-from web.db import Claim, LiveSession, Verdict, Video
+from web.db import Claim, LiveSession, Verdict, Video, _ahora
 
 
 _PLATFORM_PATTERNS = [
@@ -65,7 +63,7 @@ def upsert_video(session: Session, url: str, metadata: dict, force_platform: str
     if existing:
         for k, v in fields.items():
             setattr(existing, k, v)
-        existing.analyzed_at = datetime.utcnow()
+        existing.analyzed_at = _ahora()
         existing.embed_html = build_embed_html(existing)
         session.flush()
         return existing
@@ -88,6 +86,23 @@ def replace_claims(session: Session, video_id: str) -> None:
     ):
         session.delete(claim)
     session.flush()
+
+
+def completar_fuentes(verdict: dict, evidencia: list[dict] | None) -> dict:
+    """A verdict that kept a single source also shows the rest of what was found."""
+    fuentes = verdict.get("sources") or []
+    if len(fuentes) >= 2 or verdict.get("details"):
+        return verdict
+    vistas = {s.get("url") for s in fuentes}
+    extra = [e for e in evidencia or [] if isinstance(e, dict) and e.get("url") and e["url"] not in vistas]
+    return dict(verdict, sources=fuentes + extra)
+
+
+def guardar_veredicto(session: Session, video_id: str, verdict: dict, evidencia: list[dict] | None) -> dict:
+    """Store a verdict as the pipelines emit it, and return it as it will be shown."""
+    verdict = completar_fuentes(verdict, evidencia)
+    insert_claim_with_verdict(session, video_id, verdict, verdict)
+    return verdict
 
 
 def insert_claim_with_verdict(
@@ -116,6 +131,7 @@ def insert_claim_with_verdict(
                 confidence=float(verdict.get("confidence") or 0),
                 correction=verdict.get("correction") or "",
                 sources=verdict.get("sources") or [],
+                details=verdict.get("details"),
             )
         )
     session.flush()
@@ -137,6 +153,7 @@ def insert_skipped_claim(session: Session, video_id: str, skipped: dict) -> Clai
         skipped=True,
         skipped_reason=skipped.get("reason"),
         search_summary=skipped.get("search_summary"),
+        sources=skipped.get("sources"),
     )
     session.add(db_claim)
     session.flush()
@@ -175,5 +192,5 @@ def mark_live_stopped(session: Session, live_id: str, status: str = "stopped") -
     ls = session.get(LiveSession, live_id)
     if ls:
         ls.status = status
-        ls.ended_at = datetime.utcnow()
+        ls.ended_at = _ahora()
         session.flush()

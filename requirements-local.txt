@@ -1,0 +1,4 @@
+# Camino original: Whisper en este computador y Claude (o MiniMax) para analizar.
+-r requirements.txt
+faster-whisper>=1.0.3
+anthropic>=0.40.0

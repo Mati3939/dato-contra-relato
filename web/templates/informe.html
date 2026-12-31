@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ video.title or 'Informe' }}: dato contra relato</title>
+  <style>{{ css|safe }}</style>
+</head>
+<body class="informe">
+  <main class="hoja">
+    <p class="marca">Dato contra relato</p>
+    {% include "partials/titulo_video.html" %}
+    {% include "partials/resumen.html" %}
+    {% for a in veredictos %}{% include "partials/afirmacion.html" %}{% endfor %}
+    {% if saltadas %}
+    <h2>Sin verificar</h2>
+    {% for a in saltadas %}{% include "partials/saltada.html" %}{% endfor %}
+    {% endif %}
+    <p class="pie">Verificación automática hecha con IA. Puede equivocarse: abre las fuentes antes de compartirla.</p>
+  </main>
+</body>
+</html>

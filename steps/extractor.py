@@ -1,6 +1,3 @@
-from anthropic import Anthropic
-
-
 _SYSTEM = """Eres un asistente experto en fact-checking de discursos politicos. Tu tarea es leer la transcripcion de un video y extraer UNICAMENTE las afirmaciones verificables con datos objetivos.
 
 REGLAS DE INCLUSION (afirmaciones que SI extraes):
@@ -168,6 +165,8 @@ def extract_claims(
         if args is None:
             raise ValueError("MiniMax no llamo submit_claims")
         return args.get("claims", [])
+
+    from anthropic import Anthropic  # only this path needs it installed
 
     claude_model = model or "claude-sonnet-4-6"
     client = Anthropic()
