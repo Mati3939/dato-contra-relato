@@ -52,7 +52,7 @@ def minuto(s) -> str:
 
 def fecha(crudo) -> str:
     try:
-        d = datetime.strptime(str(crudo), "%Y%m%d")
+        d = datetime.strptime(str(crudo).replace("-", ""), "%Y%m%d")
     except ValueError:
         return ""
     return f"{d.day} de {_MESES[d.month - 1]} de {d.year}"

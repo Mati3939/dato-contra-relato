@@ -141,3 +141,10 @@ def test_youtube_id(url, vid):
 def test_link_al_minuto_solo_en_youtube():
     assert vista.link_al_minuto("https://www.tiktok.com/@a/video/7", 12) == "https://www.tiktok.com/@a/video/7"
     assert vista.minuto(3723) == "1:02:03"
+
+
+def test_fecha_acepta_los_dos_formatos():
+    from steps.vista import fecha
+
+    assert fecha("20261231") == fecha("2026-12-31") == "31 de diciembre de 2026"
+    assert fecha("") == ""

@@ -34,7 +34,7 @@ link  →  Gemini ve el video y anota las afirmaciones
 
 ## Correrlo
 
-Necesitas Python 3.13 o 3.14.
+Necesitas Python 3.13.
 
 ```bash
 git clone https://github.com/Mati3939/dato-contra-relato.git
