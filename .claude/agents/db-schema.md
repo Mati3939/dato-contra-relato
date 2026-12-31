@@ -41,6 +41,7 @@ class Claim(Base):
     skipped: bool             # True si no se encontró evidencia
     skipped_reason: str | None
     search_summary: str | None
+    sources: list[dict] | None  # lo revisado cuando no hubo veredicto
     created_at: datetime
     verdict: Verdict | None   # relationship (uselist=False)
     votes: list[Vote]         # relationship
@@ -52,6 +53,7 @@ class Verdict(Base):
     confidence: float         # 0.0–1.0
     correction: str           # párrafo de análisis en español formal
     sources: list[dict]       # JSON: [{title, url, retrieved_date, excerpt, source_tier}]
+    details: dict | None      # {"dato": str, "probabilidades": {...} | None}
     judged_at: datetime
 
 class Vote(Base):

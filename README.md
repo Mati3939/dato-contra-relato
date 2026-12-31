@@ -1,6 +1,8 @@
 # DatoContraRelato
 
-Pipeline automatizado de fact-checking de discursos políticos en video. Recibe una URL (YouTube, YouTube Shorts, TikTok, Instagram Reels) y produce un reporte HTML autocontenido con cada afirmación factual del video contrastada contra fuentes oficiales chilenas e internacionales.
+Compara lo que se dice en un video con lo que dicen las fuentes oficiales. Pegas el link de un discurso, una entrevista o un debate, y cada afirmación con datos aparece frente a frente con su fuente: el **relato** a un lado y el **dato** al otro.
+
+Funciona gratis, sin GPU y sin descargar nada, con una clave de Gemini y una de Tavily.
 
 ## Sobre este proyecto
 
@@ -11,171 +13,128 @@ Es un prototipo armado rápido bajo presión de tiempo, con asistencia de Claude
 ## Cómo funciona
 
 ```
-URL  →  audio.mp3  →  transcripción + timestamps  →  claims verificables (JSON)
-                                                              ↓
-        reporte HTML  ←  veredictos por claim  ←  research (web_search en allowlist)
+link  →  Gemini ve el video y anota las afirmaciones
+                         ↓
+        serie del Banco Mundial · búsqueda en fuentes oficiales · verificaciones ya publicadas
+                         ↓
+        veredicto con probabilidades  →  explicación con citas  →  informe
 ```
 
-7 pasos, ~1.5–2 min por video corto, ~USD 0.50 de tokens por video:
+1. **Ver el video.** Gemini abre el link de YouTube directo: escucha quién habla y lee las cifras que salen en pantalla. TikTok, Instagram y otras plataformas se descargan con `yt-dlp` y se suben a Gemini.
+2. **Buscar evidencia.** Para cada afirmación, en paralelo: la serie oficial si es un indicador conocido (inflación, desempleo, PIB…), una búsqueda limitada a los dominios de `sources.json` y, si no alcanza, una segunda en la web abierta, marcada como tal.
+3. **Decidir.** La Decisions API de Gemini reparte una probabilidad entre *Exacto*, *Parcialmente exacto*, *Inexacto*, *Ridículo* y *Falta evidencia*. Si ninguno llega a la mitad, queda **sin verificar**.
+4. **Explicar.** Un modelo corto redacta el dato y la explicación. Antes de mostrarla, el código revisa que cada cifra esté en las fuentes; si no está, la hace escribir de nuevo o deja la cita sola.
 
-1. **Descarga** del audio (`yt-dlp`)
-2. **Priming prompt dinámico** para Whisper (Claude Haiku, lista de vocabulario)
-3. **Transcripción** local con `faster-whisper` (large-v3, GPU si está disponible)
-4. **Corrección del transcript** (Claude Haiku, corrige errores fonéticos de Whisper; se puede saltar con `--no-transcript-edit`)
-5. **Extracción** de claims verificables (Claude Sonnet, tool use → JSON estructurado)
-6. **Investigación y veredicto** por claim, en paralelo (Claude Sonnet + `web_search` en dos tiers: allowlist de fuentes oficiales primero, fallback a web abierta si no hay evidencia). Taxonomía: *Exacto / Parcialmente exacto / Inexacto / Ridículo*
-7. **Reporte HTML** autocontenido con timestamps clickables al video original
+### Lo que no depende de la IA
 
-## Stack
+- **Las citas** las elige el código entre las frases de la página, así que no se pueden inventar.
+- **Las comparaciones de cifras** con el Banco Mundial se calculan, no se redactan.
+- **Los dominios oficiales** se comprueban uno por uno: `bcn.cl.otracosa.com` no pasa.
+- **Una falla se muestra como falla.** Quedarse sin cuota nunca aparece como "no hay evidencia".
 
-- Python 3.13 (3.14 no funciona: `pydantic-core` sin wheel compatible)
-- `yt-dlp` (multi-plataforma: YouTube, Shorts, TikTok, Instagram Reels, etc.)
-- `faster-whisper` (transcripción local, GPU opcional vía CUDA)
-- `anthropic` (Claude Sonnet 4.6 para extracción, investigación y veredictos; Claude Haiku 4.5 para priming y corrección del transcript)
-- FastAPI + uvicorn (web app, progreso en vivo vía WebSocket)
-- SQLAlchemy 2.0 + SQLite (historial de análisis en `outputs/politicheck.db`)
-- Jinja2 (templates de la web app)
-- MiniMax (proveedor LLM alternativo opcional vía `--llm-provider minimax`; la investigación siempre usa Claude)
-- `python-dotenv` (manejo de credenciales)
+## Correrlo
 
-## Setup
-
-### 1. Requisitos del sistema
-
-- **Python 3.13** (3.14 aún no tiene wheel compatible de `pydantic-core`)
-- **FFmpeg** (necesario para que yt-dlp convierta audio):
-  - Windows: `winget install Gyan.FFmpeg`
-  - macOS: `brew install ffmpeg`
-  - Linux: `apt install ffmpeg`
-- **(Opcional, GPU)** NVIDIA con drivers actualizados para aceleración de Whisper
-
-### 2. Instalación
+Necesitas Python 3.13 o 3.14.
 
 ```bash
 git clone https://github.com/Mati3939/dato-contra-relato.git
 cd dato-contra-relato
 python -m venv .venv
-
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux
-source .venv/bin/activate
-
+source .venv/bin/activate        # Windows: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-### 3. Aceleración GPU (opcional, recomendado)
-
-`faster-whisper` corre por CPU por defecto. Para usar GPU NVIDIA:
-
-```bash
-pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
-```
-
-El pipeline auto-detecta CUDA al ejecutar y cae a CPU si algo falla. Para forzar un backend: `--device cuda` o `--device cpu`.
-
-### 4. Credenciales
-
-```bash
-cp .env.example .env
-# editar .env y poner ANTHROPIC_API_KEY=sk-ant-api03-...
-```
-
-Obtener una API key en https://console.anthropic.com/settings/keys.
-
-## Uso
-
-```bash
-python main.py "https://www.youtube.com/watch?v=..."
-
-# Forzar idioma (mejora calidad de transcripción si lo sabés):
-python main.py "URL" --language es
-
-# Cambiar tamaño de modelo Whisper (default: large-v3):
-python main.py "URL" --model medium
-
-# Override del priming prompt:
-python main.py "URL" --initial-prompt "Ministerio de Hacienda, DIPRES, IPC, reajuste"
-
-# Forzar device:
-python main.py "URL" --device cpu     # forzar CPU
-python main.py "URL" --device cuda    # forzar GPU
-
-# Saltar la corrección del transcript (ahorra ~$0.03 por video):
-python main.py "URL" --no-transcript-edit
-
-# Solo fuentes del allowlist estricto (sin fallback a web abierta):
-python main.py "URL" --no-fallback-search
-
-# Claims investigados en paralelo (default: 5):
-python main.py "URL" --concurrency 8
-
-# Desactivar el priming prompt por completo:
-python main.py "URL" --no-initial-prompt
-
-# Usar MiniMax para los pasos de texto (la investigación siempre usa Claude):
-python main.py "URL" --llm-provider minimax
-```
-
-### Web app
-
-```bash
+cp .env.example .env             # y pon tus claves
 uvicorn web.app:app --port 8000
 ```
 
-Levanta una interfaz en `http://localhost:8000`:
+Abre `http://localhost:8000`. Para verlo desde el teléfono en la misma red, agrega `--host 0.0.0.0`.
 
-- Análisis desde el browser (`/analyze`) con progreso en vivo vía WebSocket
-- Historial de videos analizados con claims, veredictos y votación anónima por claim (`/v/{video_id}`), persistido en SQLite
-- Modo en vivo (`/live`): analiza transmisiones en directo (HLS) por chunks, verificando claims a medida que se emiten
+| Clave | Para qué | Dónde se saca |
+|---|---|---|
+| `GEMINI_API_KEY` | Ver el video, decidir y redactar | [Google AI Studio](https://aistudio.google.com/apikey), gratis |
+| `TAVILY_API_KEY` | Buscar en las fuentes oficiales | [Tavily](https://app.tavily.com), 1.000 búsquedas gratis al mes, sin tarjeta |
+| `FACTCHECK_API_KEY` | Opcional: verificaciones ya publicadas por medios | Google Cloud, activando *Fact Check Tools API*, gratis |
 
-### Estructura de outputs
+Sin Tavily funciona, pero solo contrasta las cifras que están en el Banco Mundial.
 
-Cada corrida genera artefactos en `outputs/` (no versionados):
+### Desde la terminal
 
-```
-outputs/
-├── audio/<video_id>.mp3
-├── transcripts/<video_id>.json    # texto + segmentos con timestamps
-├── claims/<video_id>.json         # claims verificables extraídos
-├── research/<video_id>.json       # evidencia recopilada por claim
-├── verdicts/<video_id>.json       # veredictos finales + correcciones
-├── reports/<video_id>.html        # reporte para compartir
-├── live/                          # sesiones del modo en vivo
-└── politicheck.db                 # historial de análisis (SQLite, usado por la web app)
+```bash
+python main.py "https://www.youtube.com/watch?v=..."
+python main.py "URL" --desde 12:00 --hasta 25:00   # solo un tramo
+python main.py "URL" --no-fallback-search           # solo fuentes de sources.json
 ```
 
-Cada paso guarda su propio JSON, así que si algo falla podés inspeccionar en qué paso y por qué.
+### En vivo
+
+`/live` revisa una transmisión mientras ocurre, en fragmentos de 45 segundos. Necesita `ffmpeg` y corre en tu computador, no en Vercel.
+
+### En Vercel
+
+El repositorio trae `vercel.json` y se despliega sin configurar nada. En la nube cada persona pone sus propias claves, que quedan en su navegador y viajan solo con su análisis. Los informes también se guardan en el dispositivo. No pongas tu `GEMINI_API_KEY` en un despliegue público: cualquiera gastaría tu cuota.
+
+Desde la nube solo funcionan bien los links de YouTube, porque las otras plataformas suelen bloquear a los servidores.
+
+## Camino original: Whisper y Claude
+
+La versión del hackathon sigue disponible. Transcribe con Whisper en tu computador y analiza con Claude, que es de pago (cerca de 0,50 dólares por video).
+
+```bash
+pip install -r requirements-local.txt     # necesita ffmpeg
+python main.py "URL" --llm-provider claude
+```
+
+Con `--llm-provider auto`, que es el valor por defecto, usa Gemini si hay `GEMINI_API_KEY` y Claude si solo hay `ANTHROPIC_API_KEY`. Las opciones `--model`, `--device`, `--language`, `--initial-prompt`, `--no-transcript-edit` y `--llm-provider minimax` son de este camino. Para GPU NVIDIA: `pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"`.
+
+## Pruebas
+
+```bash
+pip install -r requirements-dev.txt
+pytest                      # sin claves y sin internet
+python evals/evaluar.py     # con tus claves: cuántos veredictos acierta
+```
+
+`evals/` tiene afirmaciones inventadas sobre cifras de Chile. La respuesta correcta sale de la serie del Banco Mundial al momento de correrla, no de una IA.
 
 ## Fuentes oficiales
 
-El archivo `sources.json` define el allowlist al que se restringe la búsqueda. Por defecto incluye:
+`sources.json` define los dominios que cuentan como oficiales: 40 chilenos y 7 internacionales. Se edita sin tocar código.
 
-- **40 fuentes nacionales** chilenas (Congreso, ministerios, Banco Central, INE, Servel, Consejo para la Transparencia, etc.)
-- **7 fuentes internacionales** (CEPAL, FMI, Banco Mundial, OCDE, OMS, UNODC, PAHO)
+## Archivos
 
-Cada entrada tiene `domain`, `name`, `category` y `scope` (`"nacional"` o `"internacional"`). Editable directamente sin tocar código.
+```
+gemini_pipeline.py        camino gratis, paso a paso
+pipeline.py               elige el camino; contiene el original
+live_pipeline.py          transmisiones en vivo
+steps/entender.py         del video a las afirmaciones
+steps/contraste.py        de la afirmación al veredicto
+steps/evidencia.py        citas textuales, cifras y dominios, sin IA
+steps/datos_oficiales.py  series del Banco Mundial
+steps/buscador.py         Tavily y Fact Check Tools
+steps/gemini_client.py    llamadas a Gemini, cuotas y errores
+steps/vista.py            lo que se muestra de cada afirmación
+web/                      app FastAPI, plantillas y estilos
+```
 
-## Plataformas soportadas
+Cada análisis local queda en `outputs/`, que no se sube al repositorio: `claims/`, `research/`, `verdicts/`, `reports/` y la base `politicheck.db`.
 
-- YouTube (videos y Shorts)
-- TikTok
-- Instagram Reels (cuentas públicas)
-- Facebook, X/Twitter, Vimeo, y demás extractores de yt-dlp
+## Qué se evaluó y no quedó
 
-## Diseño y decisiones
+Revisado en diciembre de 2026.
 
-- **El texto se preserva literal** en la transcripción y los claims. No hay simplificación editorial, para evitar sesgo.
-- **Un job de investigación por claim**, en paralelo via `asyncio`. Esto reduce la latencia total ~5x respecto a serial.
-- **`web_search` en dos tiers**: primero restringido por `allowed_domains` al allowlist de fuentes oficiales; si ahí no hay evidencia, un segundo intento en web abierta, marcado como tal en el reporte. Desactivable con `--no-fallback-search`.
-- **El reporte HTML es autocontenido** (CSS inline, sin JS, sin dependencias externas). Pesa ~25–40 KB.
+| Opción | Por qué no |
+|---|---|
+| Búsqueda de Google dentro de Gemini | En los modelos actuales no está en el plan gratis de la API, y no permite limitar los dominios |
+| Custom Search JSON API de Google | Deja de funcionar el 1 de enero de 2027 |
+| Gemini Live para buscar | Trae búsqueda gratis, pero responde con audio y tampoco limita dominios |
+| Detector de video hecho con IA (SynthID) | Su API se entrega solo con aprobación de Google |
+| mindicador.cl | No es oficial y estaba caído al probarlo |
 
-## Limitaciones conocidas
+## Límites
 
-- Whisper API local: el modelo `large-v3` necesita ~3 GB de descarga la primera vez (queda en `~/.cache/huggingface`).
-- VRAM mínimo recomendado para GPU: 4 GB (usa `int8_float16` para fitear).
-- Instagram con cuentas privadas requiere cookies (no implementado).
-- Claims muy específicos sobre historia política sin huella documental en fuentes oficiales pueden quedar como "Sin verificar" (esto es deliberado: preferimos honestidad sobre alucinación).
+- Se puede equivocar. Sirve para llegar rápido a la fuente, no para reemplazar la lectura.
+- El plan gratis de Gemini permite hasta 8 horas de video de YouTube al día, y solo videos públicos. Los muy largos conviene analizarlos por tramos.
+- En el plan gratis, Google puede usar lo que se envía para mejorar sus productos. No lo uses con videos privados.
+- Gemini puede negarse a analizar algunos contenidos. En ese caso lo dice.
 
 ## Licencia
 

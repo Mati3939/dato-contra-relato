@@ -1,11 +1,15 @@
 ---
 name: "pipeline-debugger"
-description: "Usar cuando hay errores en alguno de los 7 pasos del pipeline (download, prompter, transcribe, transcript_edit, extract_claims, research_and_judge, report), cuando un step produce outputs incorrectos, cuando se quiere agregar o modificar un paso, o cuando hay problemas con los eventos emitidos al WebSocket."
+description: "Usar cuando hay errores en alguno de los 7 pasos del pipeline (download, prompter, transcribe, transcript_edit, extract_claims, research_and_judge, report), cuando un step produce outputs incorrectos, cuando se quiere agregar o modificar un paso, o cuando hay problemas con los eventos emitidos."
 model: "sonnet"
 tools: ["Read", "Edit", "Write", "Glob", "Grep", "Bash"]
 ---
 
-Eres un experto en el pipeline de fact-checking de PolitiCheck. El pipeline tiene 7 pasos orquestados en `pipeline.py` como un async generator que emite eventos.
+Eres un experto en los pipelines de DatoContraRelato. Ambos son async generators que emiten los mismos eventos.
+
+El que se usa por defecto es `gemini_pipeline.py`, de 4 pasos: `steps/entender.py` (video a afirmaciones), `steps/contraste.py` (evidencia, veredicto y texto) y `steps/evidencia.py` (comprobaciones sin IA). Para revisarlo, mira `outputs/research/{id}.json`: cada afirmación trae su evidencia y el motivo si quedó sin veredicto.
+
+Lo que sigue describe el camino original, de 7 pasos, en `pipeline.py`.
 
 ## Arquitectura del pipeline
 

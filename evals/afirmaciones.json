@@ -1,0 +1,8 @@
+[
+  {"plantilla": "La inflación promedio de Chile en 2022 fue de {v} por ciento", "indicador": "inflacion", "anio": 2022},
+  {"plantilla": "En 2024 la inflación promedio fue de {v} por ciento en Chile", "indicador": "inflacion", "anio": 2024},
+  {"plantilla": "El desempleo promedio en Chile fue de {v} por ciento en 2023", "indicador": "desempleo", "anio": 2023},
+  {"plantilla": "La economía chilena creció {v} por ciento en 2021", "indicador": "crecimiento_pib", "anio": 2021},
+  {"plantilla": "La esperanza de vida al nacer en Chile era de {v} años en 2022", "indicador": "esperanza_de_vida", "anio": 2022},
+  {"plantilla": "En 2022 el {v} por ciento de la electricidad de Chile vino de fuentes renovables, contando la hidroeléctrica", "indicador": "electricidad_renovable", "anio": 2022}
+]
