@@ -6,14 +6,18 @@ import json
 from collections import Counter
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from pipeline import hay_claude
 from steps.claves import Claves
 from steps.entender import a_segundos
-from steps.evidencia import direccion_publica
+from steps.evidencia import direccion_publica, url_segura
+from steps.informe_claude import EnlaceError, desempacar, revisar
+from steps.reporter import contexto_informe, render_report_html
+from steps.rutas import load_sources
+from steps.vista import entorno
 from web.db import Claim, Vote, get_session
 from web.jobs import REGISTRY, Job, run_job
 from web.routes.pages import _ensure_user_id
@@ -96,6 +100,26 @@ async def get_job(job_id: str):
     if not job:
         raise HTTPException(status_code=404)
     return {"id": job.id, "status": job.status, "video_id": job.video_id, "error": job.error, "events": len(job.events)}
+
+
+@router.post("/informe")
+def abrir_informe(datos: str = Body(embed=True, max_length=60_000)):
+    """Draw a report made with Claude. Its quotes are looked up again: a link proves nothing by itself."""
+    try:
+        informe = desempacar(datos)
+    except EnlaceError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    afirmaciones, _ = revisar(informe, [s["domain"] for s in load_sources()])
+    contenido = {
+        "video": {"title": informe.titulo, "webpage_url": url_segura(informe.origen), "channel": "Hecho con Claude", "ver": "Ver el original"},
+        "verdicts": [a for a in afirmaciones if "verdict" in a],
+        "skipped_claims": [a for a in afirmaciones if "verdict" not in a],
+    }
+    return {
+        "titulo": informe.titulo,
+        "cuerpo": entorno().get_template("partials/cuerpo_informe.html").render(**contexto_informe(contenido)),
+        "informe": render_report_html(contenido),
+    }
 
 
 @router.post("/vote/{claim_id}", response_class=HTMLResponse)

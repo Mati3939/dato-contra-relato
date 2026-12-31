@@ -6,19 +6,22 @@ from pathlib import Path
 from .vista import css, entorno, resumen, ver_afirmacion
 
 
-def render_report_html(verdicts_payload: dict, sources: list[dict] | None = None) -> str:
+def contexto_informe(verdicts_payload: dict) -> dict:
     video = verdicts_payload.get("video") or {}
     url = video.get("webpage_url") or ""
     veredictos = [ver_afirmacion(v, url) for v in verdicts_payload.get("verdicts") or []]
     saltadas = [ver_afirmacion(s, url) for s in verdicts_payload.get("skipped_claims") or []]
-    return entorno().get_template("informe.html").render(
-        video=video,
-        url=url,
-        veredictos=veredictos,
-        saltadas=saltadas,
-        resumen=resumen(veredictos, len(saltadas)),
-        css=css(),
-    )
+    return {
+        "video": video,
+        "url": url,
+        "veredictos": veredictos,
+        "saltadas": saltadas,
+        "resumen": resumen(veredictos, len(saltadas)),
+    }
+
+
+def render_report_html(verdicts_payload: dict, sources: list[dict] | None = None) -> str:
+    return entorno().get_template("informe.html").render(**contexto_informe(verdicts_payload), css=css())
 
 
 def write_report(verdicts_payload: dict, output_path: str | Path, sources: list[dict] | None = None) -> Path:

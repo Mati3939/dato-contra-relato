@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.routing import Route
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,6 +23,7 @@ logging.basicConfig(
 from web.db import _ensure_engine
 from steps.rutas import MODO_NUBE
 from steps.vista import entorno
+from web.conector import RUTA, Conector
 from web.routes import api, pages
 
 
@@ -30,7 +32,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    yield
+    async with app.state.conector.encendido():
+        yield
     # Shutdown: kill any ffmpeg subprocesses that are still running.
     if MODO_NUBE:
         return
@@ -54,6 +57,9 @@ def create_app() -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.state.templates = Jinja2Templates(env=entorno())
+
+    app.state.conector = Conector()
+    app.router.routes.append(Route(RUTA, app.state.conector))
 
     app.include_router(pages.router)
     app.include_router(api.router, prefix="/api")

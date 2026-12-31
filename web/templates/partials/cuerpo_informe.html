@@ -1,0 +1,8 @@
+{% include "partials/titulo_video.html" %}
+{% include "partials/resumen.html" %}
+{% for a in veredictos %}{% include "partials/afirmacion.html" %}{% endfor %}
+{% if saltadas %}
+<h2>Sin verificar</h2>
+{% for a in saltadas %}{% include "partials/saltada.html" %}{% endfor %}
+{% endif %}
+<p class="pie">Verificación automática hecha con IA. Puede equivocarse: abre las fuentes antes de compartirla.</p>

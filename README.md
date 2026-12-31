@@ -68,6 +68,19 @@ python main.py "URL" --no-fallback-search           # solo fuentes de sources.js
 
 `/live` revisa una transmisión mientras ocurre, en fragmentos de 45 segundos. Necesita `ffmpeg` y corre en tu computador, no en Vercel.
 
+### Con Claude, sin API key
+
+La app también es un conector para Claude. Lo usa cada persona con su propia cuenta, también la gratis, y no pide claves.
+
+1. En Claude, abre **Conectores**, toca **Agregar conector personalizado** y pega la dirección de la app terminada en `/mcp`.
+2. Pega el texto de un discurso o una noticia y pídele que lo revise con Dato contra relato.
+
+Claude busca y redacta. La app comprueba antes de mostrar: que cada cita esté en su página oficial, que cada cifra esté en las fuentes y que la serie del Banco Mundial diga eso. Lo que no calza vuelve a Claude o queda sin verificar.
+
+El informe se ve en la conversación y se abre completo en la app. No se guarda en ningún servidor: viaja entero en su enlace, y al abrirlo se comprueba de nuevo. Claude no ve videos, así que ese paso sigue siendo de Gemini. Las citas de páginas en PDF o fuera de `sources.json` se muestran sin la marca de comprobadas.
+
+La app tiene que estar publicada y sin inicio de sesión delante, porque Claude se conecta desde internet.
+
 ### En Vercel
 
 El repositorio trae `vercel.json` y se despliega sin configurar nada. En la nube cada persona pone sus propias claves, que quedan en su navegador y viajan solo con su análisis. Los informes también se guardan en el dispositivo. No pongas tu `GEMINI_API_KEY` en un despliegue público: cualquiera gastaría tu cuota.
@@ -112,6 +125,9 @@ steps/datos_oficiales.py  series del Banco Mundial
 steps/buscador.py         Tavily y Fact Check Tools
 steps/gemini_client.py    llamadas a Gemini, cuotas y errores
 steps/vista.py            lo que se muestra de cada afirmación
+steps/paginas.py          lectura de páginas oficiales
+steps/informe_claude.py   comprueba los informes que arma Claude
+web/conector.py           conector para Claude (MCP)
 web/                      app FastAPI, plantillas y estilos
 ```
 
@@ -127,6 +143,7 @@ Revisado en diciembre de 2026.
 | Custom Search JSON API de Google | Deja de funcionar el 1 de enero de 2027 |
 | Gemini Live para buscar | Trae búsqueda gratis, pero responde con audio y tampoco limita dominios |
 | Detector de video hecho con IA (SynthID) | Su API se entrega solo con aprobación de Google |
+| Guardar los informes de Claude en una base de datos | Obligaba a tener cuentas y a cuidar datos de otros. El informe cabe en su enlace |
 | mindicador.cl | No es oficial y estaba caído al probarlo |
 
 ## Límites

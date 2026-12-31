@@ -16,6 +16,9 @@ steps/buscador.py         Tavily y Fact Check Tools
 steps/gemini_client.py    generateContent, Decisions y Files; reintentos y errores en español
 steps/claves.py           claves por análisis: viajan como argumento, nunca por os.environ
 steps/vista.py            datos listos para mostrar; los usan páginas, vivo e informe
+steps/paginas.py          abre páginas, solo de sources.json (también en redirecciones)
+steps/informe_claude.py   informe que arma Claude: revisar(), empacar() y desempacar() el enlace
+web/conector.py           servidor MCP en /mcp, sin sesión y sin guardar nada
 web/jobs.py               corre el pipeline y deja cada evento listo para el navegador
 web/templates/partials/   afirmacion.html y saltada.html: única definición de la tarjeta
 web/static/app.js         sin librerías; lee NDJSON y retoma si se corta la conexión
@@ -26,6 +29,7 @@ app.py                    entrada para Vercel
 - **Eventos:** los pipelines emiten dicts `{type, ...}`. `web/jobs.py` y `web/live_jobs.py` los traducen: el navegador recibe `html` ya escapado, nunca arma marcado a partir de texto.
 - **Transmisión:** `POST /api/analyze` responde NDJSON. `GET /api/jobs/{id}/events?desde=N` sigue desde el evento N. No hay WebSocket.
 - **Modo nube** (`VERCEL` o `MODO_NUBE`): no guarda nada en el servidor, no monta `/live` y pide las claves en el navegador.
+- **Conector para Claude:** usa la cuenta de Claude de cada persona. `revisar()` corre al crear el informe y otra vez al abrir su enlace, porque cualquiera puede armar un enlace a mano.
 - **Sin veredicto es un resultado:** bajo `UMBRAL` la afirmación queda sin verificar. Un error de API se muestra como error, nunca como falta de evidencia.
 - **Plan gratis de Gemini 3 o superior:** no incluye búsqueda de Google por API. Por eso está Tavily.
 - `verdicts.details` guarda `{dato, probabilidades}`. Las columnas nuevas se agregan en `_apply_lightweight_migrations`.

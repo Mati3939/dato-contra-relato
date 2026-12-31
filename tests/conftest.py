@@ -18,3 +18,8 @@ def sin_red(monkeypatch):
 
     monkeypatch.setattr(h.urllib.request, "urlopen", cerrada)
     monkeypatch.setattr("time.sleep", lambda s: None)
+    # Pages of official sources are opened with their own opener, not with urlopen.
+    monkeypatch.setattr(h.urllib.request.OpenerDirector, "open", cerrada)
+    import steps.paginas
+
+    steps.paginas._leidas.clear()

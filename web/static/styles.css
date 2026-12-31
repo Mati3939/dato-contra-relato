@@ -87,6 +87,8 @@ summary { cursor: pointer; padding: 0.55rem 0; color: var(--enlace); width: fit-
 #claves label { display: block; margin-top: 0.8rem; font-weight: 600; }
 #claves .nota { margin-top: 0.3rem; }
 #claves-estado { color: var(--tenue); }
+.copiable { display: flex; align-items: center; gap: 0.6rem; margin: 0.6rem 0; }
+.copiable code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.9375rem; }
 .acciones { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
 .estado.error { color: var(--inexacto); }
 @media (max-width: 480px) { .buscador { grid-template-columns: 1fr; } }

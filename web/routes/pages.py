@@ -15,6 +15,7 @@ from steps.claves import Claves
 from steps.downloader import youtube_id
 from steps.rutas import BASE_DIR, MODO_NUBE
 from steps.vista import resumen, ver_afirmacion
+from web.conector import RUTA, origen
 from web.db import Claim, Video, get_session
 
 
@@ -35,7 +36,11 @@ def home(request: Request, session: Session = Depends(get_session)):
     return request.app.state.templates.TemplateResponse(
         request,
         "home.html",
-        {"videos": videos, "pide_claves": not Claves.desde_entorno().gemini and not hay_claude()},
+        {
+            "videos": videos,
+            "pide_claves": not Claves.desde_entorno().gemini and not hay_claude(),
+            "direccion_conector": origen(request.headers) + RUTA,
+        },
     )
 
 
@@ -63,6 +68,12 @@ def ejemplo(request: Request):
             "mis_votos": {},
         },
     )
+
+
+@router.get("/informe", response_class=HTMLResponse)
+def informe(request: Request):
+    """A report made with Claude. It travels after the # of its link, so the browser asks /api/informe to draw it."""
+    return request.app.state.templates.TemplateResponse(request, "abrir_informe.html", {})
 
 
 def desde_db(c: Claim) -> dict:

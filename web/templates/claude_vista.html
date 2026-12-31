@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dato contra relato</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --tinta: var(--color-text-primary, light-dark(#141413, #faf9f5));
+    --tenue: var(--color-text-secondary, light-dark(#3d3d3a, #c2c0b6));
+    --linea: var(--color-border-tertiary, light-dark(#1f1e1d26, #dedcd126));
+    --enlace: var(--color-text-info, light-dark(#3266ad, #80aadd));
+    --exacto: light-dark(#1a7a4c, #58c08a);
+    --parcial: light-dark(#a65f00, #e0a344);
+    --inexacto: light-dark(#c0362c, #f0857a);
+    --ridiculo: light-dark(#86204f, #e07fb0);
+    --saltado: light-dark(#6b7c86, #8a9ba5);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 1rem/1.45 var(--font-sans, system-ui, sans-serif); color: var(--tinta); background: transparent; padding: 1rem; overflow-wrap: anywhere; }
+  h1 { font-size: 1.25rem; line-height: 1.25; }
+  .resumen { margin: 0.5rem 0 0.25rem; }
+  .franja { display: flex; gap: 3px; height: 0.45rem; margin-top: 0.5rem; }
+  .franja i { background: var(--saltado); border-radius: 2px; }
+  .franja .f-exacto { background: var(--exacto); } .franja .f-parcial { background: var(--parcial); }
+  .franja .f-inexacto { background: var(--inexacto); } .franja .f-ridiculo { background: var(--ridiculo); }
+  .filas { list-style: none; padding: 0; }
+  .filas li { --v: var(--saltado); border-left: 3px solid var(--v); padding-left: 0.8rem; margin: 1rem 0; }
+  .filas .v-exacto { --v: var(--exacto); } .filas .v-parcial { --v: var(--parcial); }
+  .filas .v-inexacto { --v: var(--inexacto); } .filas .v-ridiculo { --v: var(--ridiculo); }
+  .veredicto { color: var(--v); font-weight: 600; font-size: 0.875rem; }
+  .relato, .motivo { color: var(--tenue); }
+  .quien { font-size: 0.875rem; }
+  .dato { font-weight: 600; }
+  .fuentes { font-size: 0.875rem; display: flex; flex-wrap: wrap; gap: 0 1rem; }
+  a { color: var(--enlace); display: inline-flex; align-items: center; min-height: 2.75rem; }
+  button { font: inherit; font-weight: 600; color: inherit; background: transparent; border: 1px solid var(--linea); border-radius: 0.5rem; padding: 0 1rem; min-height: 2.75rem; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--enlace); outline-offset: 2px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="informe" aria-live="polite">Comprobando las citas y las cifras…</div>
+<button type="button" id="abrir" hidden>Ver el informe completo</button>
+<script>
+// The host (Claude) and this page talk with JSON-RPC over postMessage: https://modelcontextprotocol.io/extensions/apps
+let n = 0, enlace = '';
+const esperas = new Map(), raiz = document.documentElement, $ = (id) => document.getElementById(id);
+const enviar = (m) => window.parent.postMessage({ jsonrpc: '2.0', ...m }, '*');
+const pedir = (method, params) => new Promise((ok, mal) => { esperas.set(++n, { ok, mal }); enviar({ id: n, method, params }); });
+
+function vestir(ctx) {
+  if (ctx?.theme) raiz.style.colorScheme = ctx.theme;
+  for (const [k, v] of Object.entries(ctx?.styles?.variables || {})) if (v) raiz.style.setProperty(k, v);
+}
+function mostrar(r) {
+  const s = r?.structuredContent;
+  if (s?.html) { $('informe').innerHTML = s.html; enlace = s.enlace; $('abrir').hidden = !enlace; }
+  else $('informe').textContent = r?.isError ? 'Claude está corrigiendo el informe.' : 'El informe no llegó completo.';
+}
+const abrir = (url) => pedir('ui/open-link', { url }).catch(() => {});
+
+window.addEventListener('message', (e) => {
+  const m = e.data;
+  if (e.source !== window.parent || m?.jsonrpc !== '2.0') return;
+  if (!m.method) {
+    const espera = esperas.get(m.id);
+    esperas.delete(m.id);
+    if (m.error) espera?.mal(m.error); else espera?.ok(m.result);
+  } else if (m.method === 'ui/notifications/tool-result') mostrar(m.params);
+  else if (m.method === 'ui/notifications/host-context-changed') vestir(m.params);
+  else if (m.method === 'ui/notifications/tool-cancelled') $('informe').textContent = 'Se canceló el informe.';
+  else if (m.id !== undefined) enviar({ id: m.id, result: {} }); // ping, teardown
+});
+$('abrir').onclick = () => abrir(enlace);
+document.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (a) { e.preventDefault(); abrir(a.href); } });
+
+pedir('ui/initialize', {
+  protocolVersion: '2026-01-26',
+  appInfo: { name: 'dato-contra-relato', version: '1.0.0' },
+  appCapabilities: { availableDisplayModes: ['inline'] },
+}).then((r) => {
+  vestir(r?.hostContext);
+  enviar({ method: 'ui/notifications/initialized' });
+  new ResizeObserver(() => enviar({
+    method: 'ui/notifications/size-changed',
+    params: { width: Math.ceil(raiz.scrollWidth), height: Math.ceil(document.body.getBoundingClientRect().height) },
+  })).observe(document.body);
+}).catch(() => {});
+</script>
+</body>
+</html>

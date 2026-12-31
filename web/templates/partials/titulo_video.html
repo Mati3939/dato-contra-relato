@@ -2,5 +2,5 @@
 <p class="video-meta">
   {% if video.channel or video.uploader %}<span>{{ video.channel or video.uploader }}</span>{% endif %}
   {% if video.upload_date|fecha %}<span>{{ video.upload_date|fecha }}</span>{% endif %}
-  {% if url %}<a href="{{ url }}" target="_blank" rel="noopener">Ver el video</a>{% endif %}
+  {% if url %}<a href="{{ url }}" target="_blank" rel="noopener">{{ video.ver or 'Ver el video' }}</a>{% endif %}
 </p>

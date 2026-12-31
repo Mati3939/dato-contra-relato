@@ -28,6 +28,15 @@
     <p class="nota">Busca en las fuentes oficiales, 1.000 búsquedas gratis al mes. Créala en <a href="https://app.tavily.com" target="_blank" rel="noopener">Tavily</a>. Sin ella solo se comparan algunas cifras con el Banco Mundial.</p>
   </details>
   {% endif %}
+
+  {% if nube %}
+  <details class="opcion" id="con-claude">
+    <summary>Usarlo desde Claude, sin claves</summary>
+    <p class="nota">Sirve con cualquier cuenta de Claude, también la gratis. En <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Conectores</a> toca Agregar conector personalizado y pega esta dirección:</p>
+    <p class="copiable"><code>{{ direccion_conector }}</code><button type="button" class="boton suave" data-copiar="{{ direccion_conector }}">Copiar</button></p>
+    <p class="nota">Después pega en Claude el texto de un discurso o una noticia y pídele que lo revise con Dato contra relato. Claude no ve videos: para eso está Gemini.</p>
+  </details>
+  {% endif %}
 </form>
 
 <section id="analisis" hidden>
@@ -37,6 +46,7 @@
   <p id="analisis-acciones" class="acciones" hidden>
     <a id="ver-informe" class="boton suave" hidden>Ver con el video</a>
     <button type="button" id="compartir" class="boton suave">Guardar informe</button>
+    {% if nube %}<button type="button" id="seguir-claude" class="boton suave" hidden>Copiar lo que falta para Claude</button>{% endif %}
   </p>
   <div id="analisis-lista"></div>
   <div id="analisis-saltadas"></div>

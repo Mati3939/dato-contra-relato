@@ -14,8 +14,16 @@ const guarda = {
 };
 const MAX_GUARDADOS = 20;
 
+async function copiar(boton, texto) {
+  const antes = boton.textContent;
+  try { await navigator.clipboard.writeText(texto); boton.textContent = 'Copiado'; } catch { boton.textContent = 'No se pudo copiar'; }
+  setTimeout(() => { boton.textContent = antes; }, 2000);
+}
+
 // ------------------------------------------------------------------ minutes and votes
 document.addEventListener('click', (e) => {
+  const dir = e.target.closest('[data-copiar]');
+  if (dir) return copiar(dir, dir.dataset.copiar);
   const ir = e.target.closest('[data-ir]');
   if (ir) return irAlMinuto(Number(ir.dataset.ir));
   const voto = e.target.closest('[data-voto]');
@@ -178,6 +186,7 @@ function recibir(ev, a) {
       if (ev.ver) { $('ver-informe').href = ev.ver; $('ver-informe').hidden = false; }
       $('compartir').onclick = () => compartir(a.titulo, a.informe);
       if ($('guardados')) recordar(a);
+      ofrecerClaude(a);
       break;
     case 'error': estado(ev.error, true); break;
     case 'stream_end':
@@ -185,6 +194,15 @@ function recibir(ev, a) {
       if (ev.status === 'completed') estado('Listo.');
       break;
   }
+}
+
+// What Gemini could not settle can go on in Claude, with the connector.
+function ofrecerClaude(a) {
+  const boton = $('seguir-claude');
+  if (!boton) return;
+  const frases = [...document.querySelectorAll('#analisis-saltadas blockquote')].map((q) => `- ${q.textContent}`);
+  boton.hidden = !frases.length;
+  boton.onclick = () => copiar(boton, `Revisa estas afirmaciones con Dato contra relato y crea el informe.\nVienen de: ${a.titulo} ${$('url').value}\n\n${frases.join('\n')}`);
 }
 
 async function compartir(titulo, html) {
@@ -206,7 +224,7 @@ function recordar(a) {
   lista.unshift({ id: a.videoId, titulo: a.titulo, cuando: new Date().toISOString(), html: a.informe });
   lista = lista.slice(0, MAX_GUARDADOS);
   while (lista.length && !guarda.poner('informes', lista)) lista.pop();
-  pintarGuardados();
+  if ($('guardados')) pintarGuardados();
 }
 
 function pintarGuardados() {
@@ -232,6 +250,25 @@ if ($('form-analizar')) {
     $('cerrar-lector').onclick = () => $('lector').close();
   }
 }
+
+// ------------------------------------------------------------------ a report made with Claude, carried by its link
+async function abrirInforme() {
+  const aviso = (t) => { $('informe-estado').textContent = t; $('informe-estado').classList.add('error'); };
+  const datos = location.hash.slice(1);
+  if (!datos) return aviso('A este enlace le falta el informe. Pide que te lo manden otra vez.');
+  const r = await fetch('/api/informe', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datos }),
+  }).catch(() => null);
+  const c = await r?.json().catch(() => null);
+  if (!r?.ok) return aviso(typeof c?.detail === 'string' ? c.detail : 'No se pudo abrir el informe. Vuelve a intentarlo.');
+  document.title = `${c.titulo}: dato contra relato`;
+  $('informe-estado').hidden = true;
+  $('informe-claude').innerHTML = c.cuerpo;
+  $('informe-acciones').hidden = false;
+  $('compartir').onclick = () => compartir(c.titulo, c.informe);
+  if ($('informe-claude').dataset.guardar) recordar({ videoId: `claude-${datos.slice(-32)}`, titulo: c.titulo, informe: c.informe });
+}
+if ($('informe-claude')) { abrirInforme(); window.addEventListener('hashchange', () => location.reload()); }
 
 // ------------------------------------------------------------------ live
 window.onYouTubeIframeAPIReady = () => {

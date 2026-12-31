@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<p id="informe-estado" class="estado" role="status">Comprobando otra vez las citas…</p>
+<div id="informe-claude"{% if nube %} data-guardar="si"{% endif %}></div>
+<p id="informe-acciones" class="acciones" hidden>
+  <button type="button" id="compartir" class="boton suave">Guardar informe</button>
+</p>
+{% endblock %}

@@ -1,6 +1,7 @@
 """Checks on the evidence that do not depend on any model.
 
   - pasajes():              picks literal fragments of a page, so a quote can never be invented
+  - cita_en_pagina():       whether a quote someone else picked is really on the page
   - cifras_sin_respaldo():  numbers in an explanation that no source contains
   - es_oficial():           whether a URL belongs to the allowlist in sources.json
 """
@@ -130,6 +131,19 @@ def pasajes(texto: str, consulta: str, n: int = 2, largo: int = 420) -> list[str
             j += 1
         elegidos.append(fragmento)
     return elegidos
+
+
+def cita_en_pagina(cita: str, texto: str) -> bool:
+    """Whether `cita` is written in the page. Accents, case, spaces and kinds of quotation marks do not count."""
+
+    def plano(t: str) -> str:
+        t = re.sub(r"[«»“”„\"'‘’`]", "", _limpiar_pagina(t))
+        return normalizar(re.sub(r"[‐-―−]", "-", t))
+
+    pagina = plano(texto)
+    partes = [plano(p).strip(" .…") for p in re.split(r"\[(?:…|\.\.\.)\]", cita)]
+    partes = [p for p in partes if p]
+    return sum(map(len, partes)) >= 15 and all(p in pagina for p in partes)
 
 
 # ------------------------------------------------------------------ figures
