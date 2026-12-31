@@ -1,0 +1,12 @@
+<h1>{{ titulo }}</h1>
+{% include "partials/resumen.html" %}
+<ol class="filas">
+  {% for a in afirmaciones %}
+  <li class="v-{{ a.clase }}">
+    <p class="veredicto">{{ a.etiqueta }}</p>
+    <p class="relato">«{{ a.frase }}»{% if a.quien %} <span class="quien">{{ a.quien }}</span>{% endif %}</p>
+    {% if a.dato %}<p class="dato">{{ a.dato }}</p>{% elif a.motivo %}<p class="motivo">{{ a.motivo }}</p>{% endif %}
+    {% if a.fuentes %}<p class="fuentes">{% for f in a.fuentes if f.url %}<a href="{{ f.url }}">{{ f.sitio }}</a>{% endfor %}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ol>

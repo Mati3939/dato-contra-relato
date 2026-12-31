@@ -1,0 +1,222 @@
+{
+ "_origen": "generativelanguage v1beta discovery, revision 20261229",
+ "GenerateContentRequest": {
+  "toolConfig": {
+   "ref": "ToolConfig"
+  },
+  "generationConfig": {
+   "ref": "GenerationConfig"
+  },
+  "cacheControl": {
+   "ref": "RequestCacheControl"
+  },
+  "serviceTier": {
+   "enum": [
+    "unspecified",
+    "standard",
+    "flex",
+    "priority"
+   ]
+  },
+  "continuationToken": {},
+  "tools": {
+   "items": "Tool"
+  },
+  "safetySettings": {
+   "items": "SafetySetting"
+  },
+  "model": {},
+  "contents": {
+   "items": "Content"
+  },
+  "labels": {},
+  "systemInstruction": {
+   "ref": "Content"
+  },
+  "store": {},
+  "cachedContent": {}
+ },
+ "GenerationConfig": {
+  "presencePenalty": {},
+  "responseJsonSchema": {},
+  "responseFormat": {
+   "ref": "ResponseFormatConfig"
+  },
+  "stopSequences": {},
+  "speechConfig": {
+   "ref": "SpeechConfig"
+  },
+  "seed": {},
+  "_responseJsonSchema": {},
+  "responseMimeType": {},
+  "imageConfig": {
+   "ref": "ImageConfig"
+  },
+  "mediaResolution": {
+   "enum": [
+    "MEDIA_RESOLUTION_UNSPECIFIED",
+    "MEDIA_RESOLUTION_LOW",
+    "MEDIA_RESOLUTION_MEDIUM",
+    "MEDIA_RESOLUTION_HIGH"
+   ]
+  },
+  "maxOutputTokens": {},
+  "translationConfig": {
+   "ref": "TranslationConfig"
+  },
+  "candidateCount": {},
+  "logprobs": {},
+  "frequencyPenalty": {},
+  "thinkingConfig": {
+   "ref": "ThinkingConfig"
+  },
+  "topP": {},
+  "responseModalities": {},
+  "responseSchema": {
+   "ref": "Schema"
+  },
+  "enableEnhancedCivicAnswers": {},
+  "topK": {},
+  "enableAffectiveDialog": {},
+  "temperature": {},
+  "audioTranscriptionConfig": {
+   "ref": "AudioTranscriptionConfig"
+  },
+  "responseLogprobs": {}
+ },
+ "Content": {
+  "parts": {
+   "items": "Part"
+  },
+  "role": {}
+ },
+ "Part": {
+  "text": {},
+  "documentMetadata": {
+   "ref": "DocumentMetadata"
+  },
+  "audioTranscription": {
+   "ref": "AudioTranscription"
+  },
+  "videoMetadata": {
+   "ref": "VideoMetadata"
+  },
+  "spreadsheetMetadata": {
+   "ref": "SpreadsheetMetadata"
+  },
+  "mediaProcessing": {
+   "enum": [
+    "MEDIA_PROCESSING_UNSPECIFIED",
+    "STATIC",
+    "AGENTIC",
+    "AUTO"
+   ]
+  },
+  "codeExecutionResult": {
+   "ref": "CodeExecutionResult"
+  },
+  "fileData": {
+   "ref": "FileData"
+  },
+  "executableCode": {
+   "ref": "ExecutableCode"
+  },
+  "functionResponse": {
+   "ref": "FunctionResponse"
+  },
+  "toolResponse": {
+   "ref": "ToolResponse"
+  },
+  "audioMetadata": {
+   "ref": "AudioMetadata"
+  },
+  "imageMetadata": {
+   "ref": "ImageMetadata"
+  },
+  "thought": {},
+  "toolCall": {
+   "ref": "ToolCall"
+  },
+  "partMetadata": {},
+  "functionCall": {
+   "ref": "FunctionCall"
+  },
+  "mediaResolution": {
+   "ref": "V1mainMediaResolution"
+  },
+  "speechMetadata": {
+   "ref": "SpeechMetadata"
+  },
+  "inlineData": {
+   "ref": "Blob"
+  },
+  "thoughtSignature": {}
+ },
+ "FileData": {
+  "mimeType": {},
+  "fileUri": {},
+  "displayName": {}
+ },
+ "Blob": {
+  "displayName": {},
+  "data": {},
+  "mimeType": {}
+ },
+ "VideoMetadata": {
+  "startOffset": {},
+  "contentLayers": {},
+  "fps": {},
+  "endOffset": {}
+ },
+ "Tool": {
+  "fileSearch": {
+   "ref": "FileSearch"
+  },
+  "googleSearch": {
+   "ref": "GoogleSearch"
+  },
+  "computerUse": {
+   "ref": "ComputerUse"
+  },
+  "urlContext": {
+   "ref": "UrlContext"
+  },
+  "functionDeclarations": {
+   "items": "FunctionDeclaration"
+  },
+  "codeExecution": {
+   "ref": "CodeExecution"
+  },
+  "mcpServers": {
+   "items": "McpServer"
+  },
+  "googleMaps": {
+   "ref": "GoogleMaps"
+  },
+  "googleSearchRetrieval": {
+   "ref": "GoogleSearchRetrieval"
+  }
+ },
+ "GoogleSearch": {
+  "searchTypes": {
+   "ref": "SearchTypes"
+  },
+  "timeRangeFilter": {
+   "ref": "Interval"
+  }
+ },
+ "ThinkingConfig": {
+  "thinkingBudget": {},
+  "includeThoughts": {},
+  "thinkingLevel": {
+   "enum": [
+    "THINKING_LEVEL_UNSPECIFIED",
+    "MINIMAL",
+    "LOW",
+    "MEDIUM",
+    "HIGH",
+    "XHIGH"
+   ]
+  }
+ }
+}

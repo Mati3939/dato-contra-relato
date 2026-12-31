@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ video.title or 'Informe' }}: dato contra relato</title>
+  <style>{{ css|safe }}</style>
+</head>
+<body class="informe">
+  <main class="hoja">
+    <p class="marca">Dato contra relato</p>
+    {% include "partials/cuerpo_informe.html" %}
+  </main>
+</body>
+</html>

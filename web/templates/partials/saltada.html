@@ -1,0 +1,22 @@
+<article class="afirmacion v-saltado" data-id="{{ a.id }}">
+  <header class="af-cabeza">
+    <h3 class="veredicto">Sin verificar</h3>
+    {% if a.minuto %}
+    {% if con_reproductor %}
+    <button type="button" class="minuto" data-ir="{{ a.t|int }}" aria-label="Ver el minuto {{ a.minuto }}">{{ a.minuto }}</button>
+    {% elif a.link %}
+    <a class="minuto" href="{{ a.link }}" target="_blank" rel="noopener" aria-label="Ver el minuto {{ a.minuto }} en el video">{{ a.minuto }}</a>
+    {% endif %}
+    {% endif %}
+  </header>
+  <blockquote>«{{ a.frase }}»</blockquote>
+  {% if a.quien %}<p class="quien">{{ a.quien }}</p>{% endif %}
+  {% if a.motivo %}<p class="explica">{{ a.motivo }}</p>{% endif %}
+  {% if a.fuentes or a.busqueda %}
+  <details class="respaldo">
+    <summary>Qué se revisó</summary>
+    {% if a.busqueda %}<p class="fuente-texto">{{ a.busqueda }}</p>{% endif %}
+    {% if a.fuentes %}{% include "partials/fuentes.html" %}{% endif %}
+  </details>
+  {% endif %}
+</article>

@@ -29,33 +29,32 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from datetime import date
 from pathlib import Path
-from typing import AsyncIterator
+from typing import TYPE_CHECKING, AsyncIterator
 
-from anthropic import AsyncAnthropic
-
-from steps.downloader import download_audio, get_video_metadata
-from steps.extractor import extract_claims
-from steps.prompter import generate_initial_prompt
+from steps.claves import Claves
 from steps.reporter import write_report
-from steps.researcher import _research_one_tiered, load_sources
-from steps.transcriber import transcribe_audio
-from steps.transcript_editor import post_edit_transcript
-from steps.verdicts import _judge_one
+from steps.rutas import OUTPUTS_DIR, SOURCES_PATH, load_sources
+
+if TYPE_CHECKING:
+    from anthropic import AsyncAnthropic
 
 
 BASE_DIR = Path(__file__).parent
-OUTPUTS_DIR = BASE_DIR / "outputs"
 AUDIO_DIR = OUTPUTS_DIR / "audio"
 TRANSCRIPTS_DIR = OUTPUTS_DIR / "transcripts"
 CLAIMS_DIR = OUTPUTS_DIR / "claims"
 RESEARCH_DIR = OUTPUTS_DIR / "research"
 VERDICTS_DIR = OUTPUTS_DIR / "verdicts"
 REPORTS_DIR = OUTPUTS_DIR / "reports"
-SOURCES_PATH = BASE_DIR / "sources.json"
 
 TOTAL_STEPS = 7
+
+
+def hay_claude() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
 
 
 def _event(type_: str, **data) -> dict:
@@ -75,6 +74,13 @@ def _propagate_source_tier(verdict_record: dict, research: dict) -> None:
             s["source_tier"] = url_to_tier[s["url"]]
 
 
+def motivo_sin_veredicto(research: dict) -> str:
+    """Why a claim has no verdict. A failed call must not read as missing evidence."""
+    if research.get("_error"):
+        return "No se pudo investigar: " + (research.get("search_summary") or "error desconocido")
+    return "Sin evidencia concluyente ni en allowlist estricto ni en busqueda extendida"
+
+
 async def _research_and_judge_one(
     client: AsyncAnthropic,
     claim: dict,
@@ -88,6 +94,9 @@ async def _research_and_judge_one(
     fallback_to_open_web: bool = True,
     verdict_provider: str = "claude",
 ) -> dict:
+    from steps.researcher import _research_one_tiered
+    from steps.verdicts import _judge_one
+
     research = await _research_one_tiered(
         client,
         claim,
@@ -104,6 +113,9 @@ async def _research_and_judge_one(
     verdict_record = await _judge_one(
         client, claim, research, verdict_model, max_tokens_verdict, provider=verdict_provider
     )
+    if not verdict_record.get("verdict"):
+        fallo = dict(research, verifiable=False, _error=True, search_summary=verdict_record.get("_error", ""))
+        return {"claim": claim, "research": fallo, "verdict": None, "skipped": True}
     _propagate_source_tier(verdict_record, research)
     # Add a flag to the verdict so the UI can show "extended search used"
     if research.get("fallback_used"):
@@ -123,14 +135,51 @@ async def stream_pipeline(
     sources_path: Path = SOURCES_PATH,
     concurrency: int = 5,
     fallback_to_open_web: bool = True,
-    llm_provider: str = "claude",
+    llm_provider: str = "auto",
+    claves: Claves | None = None,
+    desde: float | None = None,
+    hasta: float | None = None,
 ) -> AsyncIterator[dict]:
     """Run the full fact-check pipeline, yielding events as each step progresses.
+
+    With llm_provider "auto" the free Gemini path is used whenever there is a
+    Gemini key (see gemini_pipeline.py). The rest of this function is the
+    original path: Whisper on this machine plus Claude or MiniMax.
 
     Blocking work (yt-dlp, faster-whisper, file I/O) is dispatched to a thread
     pool via run_in_executor so the event loop stays responsive. Claude calls
     are already async.
     """
+    claves = claves or Claves.desde_entorno()
+    if llm_provider == "gemini" or (llm_provider == "auto" and (claves.gemini or not hay_claude())):
+        from gemini_pipeline import stream_gemini
+
+        async for ev in stream_gemini(
+            url,
+            claves=claves,
+            sources_path=sources_path,
+            web_abierta=fallback_to_open_web,
+            concurrencia=concurrency,
+            desde=desde,
+            hasta=hasta,
+        ):
+            yield ev
+        return
+    if llm_provider == "auto":
+        llm_provider = "claude"
+
+    try:
+        from anthropic import AsyncAnthropic
+
+        from steps.downloader import download_audio, get_video_metadata
+        from steps.extractor import extract_claims
+        from steps.prompter import generate_initial_prompt
+        from steps.transcriber import transcribe_audio
+        from steps.transcript_editor import post_edit_transcript
+    except ImportError as e:
+        yield _event("error", step=1, error=f"Falta {e.name}. Instala requirements-local.txt para usar Whisper y Claude.")
+        return
+
     loop = asyncio.get_running_loop()
 
     # [1/7] Download
@@ -309,7 +358,7 @@ async def stream_pipeline(
                     "t_start": claim.get("t_start"),
                     "t_end": claim.get("t_end"),
                     "segment_ids": claim.get("segment_ids", []),
-                    "reason": "Sin evidencia concluyente ni en allowlist estricto ni en busqueda extendida",
+                    "reason": motivo_sin_veredicto(result["research"]),
                     "search_summary": result["research"].get("search_summary", ""),
                 }
                 skipped.append(skipped_record)
@@ -393,7 +442,7 @@ def _print_event(ev: dict) -> None:
             extra = f" ({ev.get('n_claims')} claims en {ev.get('n_sources')} fuentes oficiales, fallback={'on' if ev.get('fallback_enabled') else 'off'})"
         elif name == "transcript_edit" and ev.get("skipped"):
             extra = " (skipped)"
-        print(f"[{step}/{TOTAL_STEPS}] {name}{extra}...")
+        print(f"[{step}/{ev.get('total', TOTAL_STEPS)}] {name}{extra}...")
     elif t == "metadata_ready":
         m = ev["metadata"]
         print(f"      titulo  : {m.get('title')}")
@@ -448,7 +497,7 @@ def _print_event(ev: dict) -> None:
         print(f"      [V] {cid} [{verdict}, conf={conf:.2f}]{tag}: {snippet}")
     elif t == "claim_skipped":
         cid = ev.get("id")
-        print(f"      [S] {cid}: sin evidencia (ni estricto ni extendido)")
+        print(f"      [S] {cid}: {ev.get('reason')}")
     elif t == "warn":
         print(f"      [warn] {ev.get('message')}")
     elif t == "error":

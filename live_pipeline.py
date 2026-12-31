@@ -22,17 +22,16 @@ from typing import AsyncIterator
 def _stderr(msg: str) -> None:
     print(f"[live_pipeline] {msg}", file=sys.stderr, flush=True)
 
-from anthropic import AsyncAnthropic
-
-from pipeline import SOURCES_PATH, _research_and_judge_one
-from steps.extractor import extract_claims
+from pipeline import _research_and_judge_one, hay_claude, motivo_sin_veredicto
+from steps.claves import Claves
+from steps.contraste import contrastar
+from steps.entender import escuchar_fragmento
+from steps.gemini_client import GeminiError
 from steps.live_capture import resolve_stream_url, stream_chunks
-from steps.researcher import load_sources
-from steps.segment_classifier import classify_block
-from steps.transcriber import transcribe_audio
+from steps.rutas import OUTPUTS_DIR, SOURCES_PATH, load_sources
 
-BASE_DIR = Path(__file__).parent
-OUTPUTS_DIR = BASE_DIR / "outputs"
+# Gemini's free quota counts requests, so its chunks are longer than Whisper's.
+SEGUNDOS_POR_FRAGMENTO_GEMINI = 45
 
 
 def _event(type_: str, **data) -> dict:
@@ -45,6 +44,13 @@ def _normalize_claim_text(text: str) -> str:
     t = re.sub(r"[^a-záéíóúüñ0-9\s]", "", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
+
+
+def _motivo(research: dict) -> str:
+    # The Gemini path already writes its reason for the reader.
+    if "_mode" in research or "_stop_reason" in research:
+        return motivo_sin_veredicto(research)
+    return research.get("search_summary") or motivo_sin_veredicto(research)
 
 
 async def stream_live_pipeline(
@@ -69,7 +75,25 @@ async def stream_live_pipeline(
     """
     loop = asyncio.get_running_loop()
     today = date.today().isoformat()
-    client = AsyncAnthropic()
+    claves = Claves.desde_entorno()
+    con_gemini = bool(claves.gemini)
+    if con_gemini:
+        chunk_seconds = SEGUNDOS_POR_FRAGMENTO_GEMINI
+        client = None
+    elif not hay_claude():
+        yield _event("error", step=1, error="Falta la clave de Gemini. Ponla en el archivo .env.")
+        return
+    else:
+        try:
+            from anthropic import AsyncAnthropic
+
+            from steps.extractor import extract_claims
+            from steps.segment_classifier import classify_block
+            from steps.transcriber import transcribe_audio
+        except ImportError as e:
+            yield _event("error", step=1, error=f"Falta {e.name}. Instala requirements-local.txt para usar Whisper y Claude.")
+            return
+        client = AsyncAnthropic()
     sources = load_sources(sources_path)
     allowed_domains = [s["domain"] if isinstance(s, dict) else s for s in sources]
     sem = asyncio.Semaphore(concurrency)
@@ -79,11 +103,12 @@ async def stream_live_pipeline(
     _stderr(f"pipeline starting with start_offset_seconds={start_offset_seconds}")
 
     # Log device that Whisper will use, so we can spot CUDA-vs-CPU surprises
-    try:
-        from steps.transcriber import _autodetect_device
-        _stderr(f"pipeline starting. Whisper device autodetect: {_autodetect_device()} (model={model_size})")
-    except Exception as e:
-        _stderr(f"could not autodetect device: {e}")
+    if not con_gemini:
+        try:
+            from steps.transcriber import _autodetect_device
+            _stderr(f"pipeline starting. Whisper device autodetect: {_autodetect_device()} (model={model_size})")
+        except Exception as e:
+            _stderr(f"could not autodetect device: {e}")
 
     # --- Step 1: resolve stream ---
     yield _event("step_started", step=1, name="resolve")
@@ -124,6 +149,8 @@ async def stream_live_pipeline(
 
     async def _bounded_research(claim: dict) -> dict:
         async with sem:
+            if con_gemini:
+                return await asyncio.to_thread(contrastar, claves, claim, allowed_domains, today, fallback_to_open_web)
             return await _research_and_judge_one(
                 client,
                 claim,
@@ -132,21 +159,68 @@ async def stream_live_pipeline(
                 fallback_to_open_web=fallback_to_open_web,
             )
 
-    def _drain_done_tasks() -> list[dict]:
-        """Return results from completed tasks without awaiting."""
-        done_results = []
-        still_running = []
-        for t in pending_tasks:
-            if t.done():
-                exc = t.exception()
-                if exc is not None:
-                    done_results.append({"_error": str(exc)})
-                else:
-                    done_results.append(t.result())
+    def _registrar(nuevas: list[dict]) -> list[dict]:
+        """Start the research of each new claim. Returns the events to emit."""
+        nonlocal claim_counter, pending_count
+        eventos = []
+        for claim in nuevas:
+            norm = _normalize_claim_text(claim.get("claim", ""))
+            if norm in seen_claim_texts:
+                continue
+            seen_claim_texts.add(norm)
+            claim_counter += 1
+            # Include session_id suffix so claim PKs are unique across
+            # multiple live sessions of the same video (sync, re-analysis).
+            claim = dict(claim, id=f"lc{claim_counter}_{session_id[:6]}")
+            pending_count += 1
+            eventos.append(_event("claim_pending", claim=claim))
+            pending_tasks.append(asyncio.create_task(_bounded_research(claim)))
+        return eventos
+
+    def _resultados() -> list[dict]:
+        """Events for the research that finished since the last call, plus the counters."""
+        nonlocal pending_count, verified_count, skipped_count
+        eventos = []
+        for t in [t for t in pending_tasks if t.done()]:
+            pending_tasks.remove(t)
+            pending_count = max(0, pending_count - 1)
+            if t.cancelled() or t.exception() is not None:
+                detalle = "cancelada" if t.cancelled() else t.exception()
+                eventos.append(_event("warn", message=f"research task fallo: {detalle}"))
+                continue
+            result = t.result()
+            if result.get("skipped"):
+                claim = result["claim"]
+                skipped_count += 1
+                eventos.append(
+                    _event(
+                        "claim_skipped",
+                        **{k: claim.get(k) for k in ("id", "claim", "speaker", "claim_type", "t_start", "t_end")},
+                        segment_ids=claim.get("segment_ids", []),
+                        reason=_motivo(result["research"]),
+                        search_summary=result["research"].get("search_summary", ""),
+                    )
+                )
             else:
-                still_running.append(t)
-        pending_tasks[:] = still_running
-        return done_results
+                verified_count += 1
+                eventos.append(
+                    _event(
+                        "claim_verdict_ready",
+                        verdict=result["verdict"],
+                        research_evidence=result["research"].get("evidence") or [],
+                    )
+                )
+        eventos.append(
+            _event(
+                "live_status",
+                pending=pending_count,
+                verified=verified_count,
+                skipped=skipped_count,
+                chunks=chunk_count,
+                discarded=discarded_count,
+            )
+        )
+        return eventos
 
     try:
         readrate = None if is_live else replay_speed
@@ -161,6 +235,38 @@ async def stream_live_pipeline(
         async for chunk_path in chunk_iter:
             chunk_index = chunk_count
             chunk_count += 1
+
+            if con_gemini:
+                inicio = chunk_index * chunk_seconds + start_offset_seconds
+                try:
+                    oido = await asyncio.to_thread(
+                        escuchar_fragmento, claves.gemini, chunk_path.read_bytes(), metadata, today, inicio
+                    )
+                except GeminiError as e:
+                    if e.tipo == "clave":
+                        yield _event("error", error=str(e))
+                        break
+                    yield _event("warn", message=f"fragmento {chunk_index}: {e}")
+                    continue
+                yield _event(
+                    "chunk_transcribed", chunk_index=chunk_index, segments_count=1, t_end_seconds=inicio + chunk_seconds
+                )
+                if oido["tipo"] != "editorial":
+                    discarded_count += 1
+                    yield _event(
+                        "block_discarded",
+                        label=oido["tipo"],
+                        reason="",
+                        confidence=None,
+                        t_start=inicio,
+                        t_end=inicio + chunk_seconds,
+                        text=oido["texto"],
+                    )
+                for ev in _registrar(oido["claims"]):
+                    yield ev
+                for ev in _resultados():
+                    yield ev
+                continue
 
             # Transcribe this chunk
             try:
@@ -270,69 +376,11 @@ async def stream_live_pipeline(
                     yield _event("warn", message=f"extract_claims fallo en chunk {chunk_index}: {type(e).__name__}: {e}")
                     new_claims = []
 
-                for claim in new_claims:
-                    norm = _normalize_claim_text(claim.get("claim", ""))
-                    if norm in seen_claim_texts:
-                        _stderr(f"claim duplicate skipped: {(claim.get('claim') or '')[:60]}")
-                        continue
-                    seen_claim_texts.add(norm)
+                for ev in _registrar(new_claims):
+                    yield ev
 
-                    claim_counter += 1
-                    # Include session_id suffix so claim PKs are unique across
-                    # multiple live sessions of the same video (sync, re-analysis).
-                    claim = dict(claim, id=f"lc{claim_counter}_{session_id[:6]}")
-
-                    pending_count += 1
-                    _stderr(f"claim_pending lc{claim_counter}: {(claim.get('claim') or '')[:80]}")
-                    yield _event("claim_pending", claim=claim)
-
-                    task = asyncio.create_task(_bounded_research(claim))
-                    pending_tasks.append(task)
-
-            # Drain any completed research tasks
-            for result in _drain_done_tasks():
-                if "_error" in result:
-                    _stderr(f"research task FAILED: {result['_error']}")
-                    yield _event("warn", message=f"research task fallo: {result['_error']}")
-                    pending_count = max(0, pending_count - 1)
-                    continue
-
-                if result.get("skipped"):
-                    claim = result["claim"]
-                    _stderr(f"claim skipped (no evidence): {(claim.get('claim') or '')[:60]}")
-                    skipped_record = {
-                        "id": claim["id"],
-                        "claim": claim["claim"],
-                        "speaker": claim.get("speaker"),
-                        "claim_type": claim.get("claim_type"),
-                        "t_start": claim.get("t_start"),
-                        "t_end": claim.get("t_end"),
-                        "segment_ids": claim.get("segment_ids", []),
-                        "reason": "Sin evidencia concluyente ni en allowlist estricto ni en busqueda extendida",
-                        "search_summary": result["research"].get("search_summary", ""),
-                    }
-                    pending_count = max(0, pending_count - 1)
-                    skipped_count += 1
-                    yield _event("claim_skipped", **skipped_record)
-                else:
-                    verdict = result["verdict"]
-                    _stderr(f"verdict ready: {verdict.get('verdict')} for: {(verdict.get('claim') or '')[:60]}")
-                    pending_count = max(0, pending_count - 1)
-                    verified_count += 1
-                    yield _event(
-                        "claim_verdict_ready",
-                        verdict=verdict,
-                        research_evidence=result["research"].get("evidence") or [],
-                    )
-
-            yield _event(
-                "live_status",
-                pending=pending_count,
-                verified=verified_count,
-                skipped=skipped_count,
-                chunks=chunk_count,
-                discarded=discarded_count,
-            )
+            for ev in _resultados():
+                yield ev
 
     except asyncio.CancelledError:
         # Clean cancellation — fall through to final drain below
@@ -340,46 +388,9 @@ async def stream_live_pipeline(
     except Exception as e:
         yield _event("error", error=f"live pipeline: {type(e).__name__}: {e}")
 
-    # Drain remaining tasks
+    # Wait for the research still running
     if pending_tasks:
-        done_results = await asyncio.gather(*pending_tasks, return_exceptions=True)
-        for result in done_results:
-            if isinstance(result, Exception):
-                yield _event("warn", message=f"final research task fallo: {result}")
-                pending_count = max(0, pending_count - 1)
-                continue
-            if result.get("skipped"):
-                claim = result["claim"]
-                skipped_record = {
-                    "id": claim["id"],
-                    "claim": claim["claim"],
-                    "speaker": claim.get("speaker"),
-                    "claim_type": claim.get("claim_type"),
-                    "t_start": claim.get("t_start"),
-                    "t_end": claim.get("t_end"),
-                    "segment_ids": claim.get("segment_ids", []),
-                    "reason": "Sin evidencia concluyente ni en allowlist estricto ni en busqueda extendida",
-                    "search_summary": result["research"].get("search_summary", ""),
-                }
-                pending_count = max(0, pending_count - 1)
-                skipped_count += 1
-                yield _event("claim_skipped", **skipped_record)
-            else:
-                verdict = result["verdict"]
-                pending_count = max(0, pending_count - 1)
-                verified_count += 1
-                yield _event(
-                    "claim_verdict_ready",
-                    verdict=verdict,
-                    research_evidence=result["research"].get("evidence") or [],
-                )
-
-    yield _event(
-        "live_status",
-        pending=0,
-        verified=verified_count,
-        skipped=skipped_count,
-        chunks=chunk_count,
-        discarded=discarded_count,
-    )
+        await asyncio.gather(*pending_tasks, return_exceptions=True)
+    for ev in _resultados():
+        yield ev
     yield _event("stream_end", status="stopped")

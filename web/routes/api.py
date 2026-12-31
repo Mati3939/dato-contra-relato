@@ -2,14 +2,24 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import Counter
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
+from pipeline import hay_claude
+from steps.claves import Claves
+from steps.entender import a_segundos
+from steps.evidencia import direccion_publica, url_segura
+from steps.informe_claude import EnlaceError, desempacar, revisar
+from steps.reporter import contexto_informe, render_report_html
+from steps.rutas import load_sources
+from steps.vista import entorno
 from web.db import Claim, Vote, get_session
-from web.jobs import REGISTRY, run_job
+from web.jobs import REGISTRY, Job, run_job
 from web.routes.pages import _ensure_user_id
 
 
@@ -20,13 +30,68 @@ _VALID_VOTE_TYPES = {"acuerdo", "desacuerdo", "no-se"}
 _VALID_USER_VERDICTS = {"Exacto", "Parcialmente exacto", "Inexacto", "Ridiculo"}
 
 
+def _segundos(texto: str | None) -> float | None:
+    """'2:30' or '150' -> 150. Empty -> None."""
+    texto = (texto or "").strip()
+    if not texto:
+        return None
+    s = float(texto) if texto.isdigit() else a_segundos(texto)
+    if s is None:
+        raise HTTPException(status_code=400, detail="Escribe el tramo como minuto y segundo, por ejemplo 2:30.")
+    return s
+
+
+async def _lineas(job: Job, desde: int = 0):
+    """One JSON per line, so the browser can read the answer while it arrives."""
+    async for ev in job.seguir(desde):
+        yield json.dumps(ev, ensure_ascii=False) + "\n"
+
+
+def transmitir(job: Job, desde: int = 0) -> StreamingResponse:
+    return StreamingResponse(
+        _lineas(job, desde),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.post("/analyze")
-async def analyze(url: str = Form(...), language: str | None = Form("es")):
-    if not url.strip():
-        raise HTTPException(status_code=400, detail="url vacia")
-    job = REGISTRY.create(url.strip())
-    asyncio.create_task(run_job(job, language=language or None))
-    return {"job_id": job.id, "status": "running"}
+async def analyze(
+    request: Request,
+    url: str = Form(...),
+    language: str | None = Form("es"),
+    desde: str | None = Form(None),
+    hasta: str | None = Form(None),
+):
+    """Start an analysis and stream its events in the same answer."""
+    url = url.strip()
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname or not direccion_publica(p.hostname):
+        raise HTTPException(status_code=400, detail="Eso no parece el link de un video.")
+    ini, fin = _segundos(desde), _segundos(hasta)
+    if ini is not None and fin is not None and fin <= ini:
+        raise HTTPException(status_code=400, detail="El final del tramo tiene que ir después del inicio.")
+    propias = Claves(
+        gemini=request.headers.get("x-clave-gemini", "").strip(),
+        tavily=request.headers.get("x-clave-tavily", "").strip(),
+    )
+    claves = propias.completar_con(Claves.desde_entorno())
+    if not claves.gemini and not hay_claude():
+        raise HTTPException(status_code=400, detail="Falta la clave de Gemini. Ponla en «Tus claves».")
+
+    job = REGISTRY.create(url)
+    await job.emit({"type": "job", "job_id": job.id})
+    job.task = asyncio.create_task(run_job(job, language=language or None, claves=claves, desde=ini, hasta=fin))
+    return transmitir(job)
+
+
+@router.get("/jobs/{job_id}/events")
+async def job_events(job_id: str, desde: int = 0):
+    """The same stream from event number `desde`, to continue after a lost connection."""
+    job = REGISTRY.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404)
+    return transmitir(job, desde)
 
 
 @router.get("/jobs/{job_id}")
@@ -34,12 +99,26 @@ async def get_job(job_id: str):
     job = REGISTRY.get(job_id)
     if not job:
         raise HTTPException(status_code=404)
+    return {"id": job.id, "status": job.status, "video_id": job.video_id, "error": job.error, "events": len(job.events)}
+
+
+@router.post("/informe")
+def abrir_informe(datos: str = Body(embed=True, max_length=60_000)):
+    """Draw a report made with Claude. Its quotes are looked up again: a link proves nothing by itself."""
+    try:
+        informe = desempacar(datos)
+    except EnlaceError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    afirmaciones, _ = revisar(informe, [s["domain"] for s in load_sources()])
+    contenido = {
+        "video": {"title": informe.titulo, "webpage_url": url_segura(informe.origen), "channel": "Hecho con Claude", "ver": "Ver el original"},
+        "verdicts": [a for a in afirmaciones if "verdict" in a],
+        "skipped_claims": [a for a in afirmaciones if "verdict" not in a],
+    }
     return {
-        "id": job.id,
-        "status": job.status,
-        "video_id": job.video_id,
-        "error": job.error,
-        "events": job.events[-30:],  # last 30 events
+        "titulo": informe.titulo,
+        "cuerpo": entorno().get_template("partials/cuerpo_informe.html").render(**contexto_informe(contenido)),
+        "informe": render_report_html(contenido),
     }
 
 
@@ -92,7 +171,7 @@ async def vote(
         request,
         "partials/vote_tally.html",
         {
-            "claim": claim,
+            "claim_id": claim.id,
             "tally": tally,
             "user_vote": user_vote,
         },

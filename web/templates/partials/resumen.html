@@ -1,0 +1,8 @@
+{% if resumen.total %}
+<div class="resumen">
+  <p class="resumen-frase"><strong>{{ resumen.total }} {{ 'afirmación' if resumen.total == 1 else 'afirmaciones' }}</strong>{% for p in resumen.partes %}{{ ': ' if loop.first else (' y ' if loop.last else ', ') }}<span class="n-{{ p.clase }}">{{ p.n }} {{ p.nombre }}</span>{% endfor %}.</p>
+  <div class="franja" aria-hidden="true">{% for p in resumen.partes %}<i class="f-{{ p.clase }}" style="flex: {{ p.n }}"></i>{% endfor %}</div>
+</div>
+{% else %}
+<p class="vacio">El video no tiene afirmaciones que se puedan comprobar con datos.</p>
+{% endif %}

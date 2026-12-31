@@ -6,13 +6,16 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from live_pipeline import stream_live_pipeline
+from steps.downloader import youtube_id
+from steps.vista import tarjeta
 from web.db import LiveSession, session_scope
+from web.jobs import Job, sin_claves
 from web.persist import (
     create_live_session,
-    insert_claim_with_verdict,
+    guardar_veredicto,
     insert_skipped_claim,
     mark_live_stopped,
     update_live_session,
@@ -21,41 +24,9 @@ from web.persist import (
 
 
 @dataclass
-class LiveJob:
-    id: str
-    url: str
-    status: str = "pending"  # pending | running | stopped | failed
-    video_id: str | None = None
-    events: list[dict] = field(default_factory=list)
-    subscribers: list[asyncio.Queue] = field(default_factory=list)
-    error: str | None = None
-    cancel_token: asyncio.Event = field(default_factory=asyncio.Event)
-    task: asyncio.Task | None = None
+class LiveJob(Job):
     replay_speed: float = 1.0
     start_offset_seconds: float = 0.0
-
-    async def emit(self, event: dict) -> None:
-        self.events.append(event)
-        for q in list(self.subscribers):
-            try:
-                q.put_nowait(event)
-            except asyncio.QueueFull:
-                pass
-
-    def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue(maxsize=512)
-        # Replay history so late subscribers don't miss anything
-        for ev in self.events:
-            try:
-                q.put_nowait(ev)
-            except asyncio.QueueFull:
-                break
-        self.subscribers.append(q)
-        return q
-
-    def unsubscribe(self, q: asyncio.Queue) -> None:
-        if q in self.subscribers:
-            self.subscribers.remove(q)
 
 
 class LiveRegistry:
@@ -87,11 +58,6 @@ async def run_live_job(job: LiveJob) -> None:
 
     try:
         async for ev in stream_live_pipeline(job.url, session_id=job.id, replay_speed=job.replay_speed, start_offset_seconds=job.start_offset_seconds):
-            # Check if the job was cancelled externally
-            if job.cancel_token.is_set():
-                break
-
-            await job.emit(ev)
             t = ev.get("type")
 
             if t == "metadata_ready":
@@ -110,47 +76,34 @@ async def run_live_job(job: LiveJob) -> None:
                         status="running",
                     )
                     session.commit()
+                await job.emit(
+                    {
+                        "type": t,
+                        "title": metadata.get("title"),
+                        "youtube": youtube_id(metadata.get("webpage_url") or job.url),
+                        "is_live": bool(metadata.get("is_live")),
+                    }
+                )
+
+            elif t == "claim_pending":
+                c = ev["claim"]
+                await job.emit({"type": t, "id": c["id"], "claim": c.get("claim"), "t": c.get("t_start")})
 
             elif t == "claim_verdict_ready" and video_id:
-                verdict = ev["verdict"]
-                existing_sources = verdict.get("sources") or []
-                if len(existing_sources) < 2:
-                    existing_urls = {s["url"] for s in existing_sources if s.get("url")}
-                    extra = [
-                        {
-                            "title": e["title"],
-                            "url": e["url"],
-                            "retrieved_date": e["retrieved_date"],
-                            "excerpt": e.get("excerpt", ""),
-                        }
-                        for e in (ev.get("research_evidence") or [])
-                        if isinstance(e, dict) and e.get("url") and e["url"] not in existing_urls
-                    ]
-                    verdict = dict(verdict, sources=existing_sources + extra)
-                claim_dict = {
-                    "id": verdict.get("id"),
-                    "claim": verdict.get("claim"),
-                    "speaker": verdict.get("speaker"),
-                    "t_start": verdict.get("t_start"),
-                    "t_end": verdict.get("t_end"),
-                    "claim_type": verdict.get("claim_type"),
-                    "rationale": None,
-                }
                 with session_scope() as session:
-                    insert_claim_with_verdict(session, video_id, claim_dict, verdict)
+                    v = guardar_veredicto(session, video_id, ev["verdict"], ev.get("research_evidence"))
                     session.commit()
+                await job.emit(
+                    {"type": t, "id": v["id"], "t": v.get("t_start"), "html": tarjeta(v, job.url, con_reproductor=True)}
+                )
 
             elif t == "claim_skipped" and video_id:
                 with session_scope() as session:
                     insert_skipped_claim(session, video_id, ev)
                     session.commit()
-
-            elif t == "block_discarded":
-                with session_scope() as session:
-                    ls = session.get(LiveSession, job.id)
-                    if ls is not None:
-                        ls.discarded_count = (ls.discarded_count or 0) + 1
-                        session.commit()
+                await job.emit(
+                    {"type": t, "id": ev["id"], "t": ev.get("t_start"), "html": tarjeta(ev, job.url, con_reproductor=True)}
+                )
 
             elif t == "live_status":
                 with session_scope() as session:
@@ -163,9 +116,14 @@ async def run_live_job(job: LiveJob) -> None:
                         discarded_count=ev.get("discarded", 0),
                     )
                     session.commit()
+                await job.emit(ev)
 
             elif t == "error":
-                job.error = ev.get("error")
+                job.error = sin_claves(str(ev.get("error")))
+                await job.emit({"type": t, "error": job.error})
+
+            elif t == "warn":
+                print(f"[live {job.id[:6]}] {sin_claves(str(ev.get('message')))}", flush=True)
 
         job.status = "failed" if job.error else "stopped"
 
@@ -173,7 +131,7 @@ async def run_live_job(job: LiveJob) -> None:
         job.status = "stopped"
         # Don't re-raise; just clean up below
     except Exception as e:
-        job.error = f"{type(e).__name__}: {e}"
+        job.error = sin_claves(f"{type(e).__name__}: {e}")
         job.status = "failed"
         await job.emit({"type": "error", "error": job.error})
 

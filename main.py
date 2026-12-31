@@ -4,6 +4,7 @@ import sys
 from dotenv import load_dotenv
 
 from pipeline import run_pipeline
+from steps.entender import a_segundos
 
 
 def _force_utf8_stdio() -> None:
@@ -72,14 +73,16 @@ def main() -> int:
     )
     parser.add_argument(
         "--llm-provider",
-        default="claude",
-        choices=["claude", "minimax"],
-        help="Proveedor LLM para pasos de texto (prompter, extractor, editor, veredictos). Default: claude. "
+        default="auto",
+        choices=["auto", "gemini", "claude", "minimax"],
+        help="auto (default): Gemini si hay GEMINI_API_KEY, si no Claude. "
              "Con 'minimax' la investigacion (web_search) sigue usando Claude.",
     )
+    parser.add_argument("--desde", default=None, help="Analiza desde este minuto, ej. 2:30 (solo Gemini).")
+    parser.add_argument("--hasta", default=None, help="Analiza hasta este minuto, ej. 12:00 (solo Gemini).")
     args = parser.parse_args()
 
-    run_pipeline(
+    final = run_pipeline(
         args.url,
         language=args.language,
         model_size=args.model,
@@ -90,8 +93,10 @@ def main() -> int:
         skip_transcript_edit=args.no_transcript_edit,
         fallback_to_open_web=not args.no_fallback_search,
         llm_provider=args.llm_provider,
+        desde=a_segundos(args.desde),
+        hasta=a_segundos(args.hasta),
     )
-    return 0
+    return 0 if final else 1
 
 
 if __name__ == "__main__":

@@ -1,0 +1,147 @@
+{
+ "_nota": "Muestra con un discurso inventado. Las cifras y las citas de las fuentes son reales, leídas el 31 de diciembre de 2026. Las probabilidades son ilustrativas.",
+ "video": {
+  "id": "ejemplo",
+  "title": "Discurso de cierre de campaña",
+  "channel": "Canal de ejemplo"
+ },
+ "verdicts": [
+  {
+   "id": "c1",
+   "claim": "El año veinticuatro la inflación ya había bajado a un cuatro coma tres por ciento",
+   "speaker": "Candidata inventada",
+   "claim_type": "estadistica",
+   "t_start": 42,
+   "t_end": null,
+   "segment_ids": [],
+   "verdict": "Exacto",
+   "confidence": 0.94,
+   "correction": "La serie del Banco Mundial marca 4,3 % en 2024, después de 7,6 % en 2023 [1]. Coincide con lo que se dijo.",
+   "sources": [
+    {
+     "title": "Inflación, Chile. Banco Mundial",
+     "url": "https://data.worldbank.org/indicator/FP.CPI.TOTL.ZG?locations=CL",
+     "retrieved_date": "2026-12-31",
+     "excerpt": "Inflación de Chile. 2021: 4,5 %; 2022: 11,6 %; 2023: 7,6 %; 2024: 4,3 %; 2025: 4,2 %. Medición: promedio del año contra el año anterior; no es la variación de diciembre a diciembre.",
+     "data_point": "La afirmación dice 4,3 y la serie marca 4,3 en 2024: diferencia de 0,0.",
+     "source_tier": "official_allowlist",
+     "tipo": "serie",
+     "literal": true
+    }
+   ],
+   "details": {
+    "dato": "La inflación promedio de 2024 fue de 4,3 %.",
+    "probabilidades": {
+     "exacto": 0.94,
+     "parcial": 0.05,
+     "inexacto": 0.01,
+     "ridiculo": 0,
+     "sin_evidencia": 0
+    }
+   }
+  },
+  {
+   "id": "c2",
+   "claim": "Hoy en Chile ya se trabajan cuarenta horas a la semana, por ley",
+   "speaker": "Candidata inventada",
+   "claim_type": "estadistica",
+   "t_start": 78,
+   "t_end": null,
+   "segment_ids": [],
+   "verdict": "Parcialmente exacto",
+   "confidence": 0.79,
+   "correction": "La ley existe, pero rige por etapas: 44 horas el primer año, 42 el tercero y 40 el quinto [1]. La última etapa se cumple en 2028 [2].",
+   "sources": [
+    {
+     "title": "Ley que reduce la jornada laboral a 40 horas semanales es publicada en el Diario Oficial",
+     "url": "https://www.mintrab.gob.cl/ley-que-reduce-la-jornada-laboral-a-40-horas-semanales-es-publicada-en-el-diario-oficial/",
+     "retrieved_date": "2026-12-31",
+     "excerpt": "de 45 a 44 horas al primer año de publicada de la ley, a 42 horas al tercer año y a 40 al quinto año.",
+     "data_point": "",
+     "source_tier": "official_allowlist",
+     "tipo": "pagina",
+     "literal": true
+    },
+    {
+     "title": "Implementación de la Ley 21.561, que reduce la jornada laboral de 45 a 40 horas semanales",
+     "url": "https://www.mintrab.gob.cl/40horas-implementacion/",
+     "retrieved_date": "2026-12-31",
+     "excerpt": "Esta normativa se aplicará en forma gradual y culminará en 2028.",
+     "data_point": "",
+     "source_tier": "official_allowlist",
+     "tipo": "pagina",
+     "literal": true
+    }
+   ],
+   "details": {
+    "dato": "La ley llega a 40 horas recién en 2028; en 2026 el límite es de 42.",
+    "probabilidades": {
+     "exacto": 0.04,
+     "parcial": 0.79,
+     "inexacto": 0.17,
+     "ridiculo": 0,
+     "sin_evidencia": 0
+    }
+   }
+  },
+  {
+   "id": "c3",
+   "claim": "Nos dejaron una inflación del treinta por ciento el año veintidós",
+   "speaker": "Candidata inventada",
+   "claim_type": "estadistica",
+   "t_start": 131,
+   "t_end": null,
+   "segment_ids": [],
+   "verdict": "Inexacto",
+   "confidence": 0.97,
+   "correction": "Fue un año de inflación alta, pero la serie marca 11,6 %, lejos del 30 % que se dijo [1].",
+   "sources": [
+    {
+     "title": "Inflación, Chile. Banco Mundial",
+     "url": "https://data.worldbank.org/indicator/FP.CPI.TOTL.ZG?locations=CL",
+     "retrieved_date": "2026-12-31",
+     "excerpt": "Inflación de Chile. 2020: 3,0 %; 2021: 4,5 %; 2022: 11,6 %; 2023: 7,6 %. Medición: promedio del año contra el año anterior; no es la variación de diciembre a diciembre.",
+     "data_point": "La afirmación dice 30,0 y la serie marca 11,6 en 2022: diferencia de 18,4.",
+     "source_tier": "official_allowlist",
+     "tipo": "serie",
+     "literal": true
+    }
+   ],
+   "details": {
+    "dato": "La inflación promedio de 2022 fue de 11,6 %.",
+    "probabilidades": {
+     "exacto": 0,
+     "parcial": 0.03,
+     "inexacto": 0.81,
+     "ridiculo": 0.16,
+     "sin_evidencia": 0
+    }
+   }
+  }
+ ],
+ "skipped_claims": [
+  {
+   "id": "c4",
+   "claim": "El desempleo bajó a ocho por ciento el mes pasado en mi región",
+   "speaker": "Candidata inventada",
+   "claim_type": "estadistica",
+   "t_start": 175,
+   "t_end": null,
+   "segment_ids": [],
+   "reason": "Hay fuentes sobre el tema, pero ninguna alcanza para confirmar o desmentir la afirmación.",
+   "search_summary": "",
+   "sources": [
+    {
+     "title": "Tasa de desempleo, Chile. Banco Mundial",
+     "url": "https://data.worldbank.org/indicator/SL.UEM.TOTL.ZS?locations=CL",
+     "retrieved_date": "2026-12-31",
+     "excerpt": "Tasa de desempleo de Chile. 2022: 8,2 %; 2023: 9,0 %; 2024: 8,7 %; 2025: 9,0 %. Medición: estimación comparable entre países de la OIT.",
+     "data_point": "",
+     "source_tier": "official_allowlist",
+     "tipo": "serie",
+     "literal": true
+    }
+   ]
+  }
+ ]
+}

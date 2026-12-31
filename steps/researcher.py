@@ -1,7 +1,6 @@
 import asyncio
 import json
 from datetime import date
-from pathlib import Path
 
 from anthropic import AsyncAnthropic
 
@@ -313,11 +312,6 @@ async def _research_all_async(
             )
 
     return await asyncio.gather(*[bounded(c) for c in claims])
-
-
-def load_sources(path: str | Path) -> list[dict]:
-    path = Path(path)
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def research_claims(
