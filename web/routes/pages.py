@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from collections import Counter
 
@@ -30,6 +31,12 @@ def _ensure_user_id(request: Request) -> str:
     return uid
 
 
+def direccion_conector(request: Request) -> str:
+    """Vercel previews sit behind its login, where Claude cannot get in: point to the published address."""
+    publicada = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
+    return (f"https://{publicada}" if publicada else origen(request.headers)) + RUTA
+
+
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, session: Session = Depends(get_session)):
     videos = [] if MODO_NUBE else session.query(Video).order_by(desc(Video.analyzed_at)).limit(50).all()
@@ -39,7 +46,7 @@ def home(request: Request, session: Session = Depends(get_session)):
         {
             "videos": videos,
             "pide_claves": not Claves.desde_entorno().gemini and not hay_claude(),
-            "direccion_conector": origen(request.headers) + RUTA,
+            "direccion_conector": direccion_conector(request),
         },
     )
 

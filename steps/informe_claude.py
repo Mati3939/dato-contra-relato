@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from .datos_oficiales import INDICADORES, serie_oficial
 from .entender import a_segundos
-from .evidencia import cifras_sin_respaldo, cita_en_pagina, es_oficial, url_segura
+from .evidencia import cifras_sin_respaldo, cita_en_pagina, dominio, es_oficial, url_segura
 from .paginas import PaginaError, leer_pagina
 
 VEREDICTOS = ("Exacto", "Parcialmente exacto", "Inexacto", "Ridículo", "Sin verificar")
@@ -99,7 +99,7 @@ def _evidencia(f: Fuente, paginas: dict, series: dict, dominios: list[str], hoy:
     oficial = es_oficial(url, dominios)
     texto = paginas.get(f.url)
     if f.cita and texto is not None and not cita_en_pagina(f.cita, texto):
-        return None, f"la cita «{f.cita[:80]}» no aparece en {url}"
+        return None, f"la cita «{f.cita[:80]}» no aparece en {dominio(url)}"
     return {
         "title": f.titulo or url,
         "url": url,

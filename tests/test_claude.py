@@ -231,3 +231,5 @@ def test_direccion_del_conector_en_la_portada(cliente, monkeypatch):
     assert "/mcp" not in cliente.get("/").text  # on a personal computer Claude could not reach it
     monkeypatch.setitem(entorno().globals, "nube", True)
     assert 'data-copiar="https://dato.example/mcp"' in cliente.get("/").text
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "publicada.example")
+    assert 'data-copiar="https://publicada.example/mcp"' in cliente.get("/").text
